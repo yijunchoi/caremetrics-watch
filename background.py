@@ -1,7 +1,7 @@
 """Background agents: sub-agents that work while the agent that started them keeps going.
 
-Copied from the wikipedia-deck-researchers starter (Claude Code's pattern). The Lead will start
-one Breakdown Analyst per flagged group, and hear back from each through its inbox.
+Copied from the wikipedia-deck-researchers starter (Claude Code's pattern). The Lead starts
+one Breakdown Analyst per flagged group, and hears back from each through its inbox.
 """
 
 import asyncio
@@ -31,16 +31,16 @@ class BackgroundAgents:
 
     Pass this object as the run's context, and call start() from an async tool: the SDK runs a sync
     tool in a worker thread, which has no event loop to start a run on. start() returns at once.
-    run() is an inbox loop: the main agent takes a turn with whatever is in its inbox, its turn can
-    end while sub-agents work, and each sub-agent that stops puts a <task-notification> message in
-    the inbox, which wakes it for another turn.
+    finish() is an inbox loop: the main agent's turn can end while sub-agents work, and each
+    sub-agent that stops puts a <task-notification> message in the inbox, which wakes the main
+    agent for another turn.
     """
 
     def __init__(self, hooks: RunHooks):
         self.hooks = hooks
         self.runs: list[asyncio.Task] = []
-        self.inbox: asyncio.Queue[str] = asyncio.Queue()  # messages for the main agent: the user's, and each sub-agent's notification
-        self.unread = 0  # messages the main agent hasn't read, counting sub-agents that haven't stopped
+        self.inbox: asyncio.Queue[str] = asyncio.Queue()  # each sub-agent's notification, for the main agent
+        self.unread = 0  # notifications the main agent hasn't read, counting sub-agents that haven't stopped
 
     def start(self, agent: Agent, prompt: str, description: str) -> str:
         """Start agent on prompt in the background. Returns the message for the tool to return."""
@@ -58,22 +58,23 @@ class BackgroundAgents:
             "You will be notified automatically when it completes. Don't wait for it or check on it."
         )
 
-    async def run(self, agent: Agent, input: str, max_turns: int = 20):
-        """Run agent until its turn ends with no messages left to read. Returns the last turn's result."""
-        self.inbox.put_nowait(input)  # the user's message is the first in the inbox
-        self.unread += 1
-        history = []
-        while True:
-            # Wait for a message, plus any others that arrived during the last turn
+    async def finish(self, result, max_turns: int = 20):
+        """Keep a run going until every sub-agent it started has reported. Returns the last turn's result.
+
+        result is the run's first turn. Each new batch of notifications wakes the agent that spoke
+        last (result.last_agent: the Lead, after the Desk hands off) for another turn.
+        """
+        while self.unread:
+            # Wait for a notification, plus any others that arrived during the last turn
             messages = [await self.inbox.get()]
             while not self.inbox.empty():
                 messages.append(self.inbox.get_nowait())
             self.unread -= len(messages)
-            history += [{"role": "user", "content": message} for message in messages]
-            result = await Runner.run(agent, history, context=self, hooks=self.hooks, max_turns=max_turns)
-            history = result.to_input_list()
             if not self.unread:
-                return result  # its turn is over, and no sub-agent is still out
+                messages.append("All background agents have stopped.")
+            history = result.to_input_list() + [{"role": "user", "content": message} for message in messages]
+            result = await Runner.run(result.last_agent, history, context=self, hooks=self.hooks, max_turns=max_turns)
+        return result
 
     def cancel(self) -> None:
         for run in self.runs:

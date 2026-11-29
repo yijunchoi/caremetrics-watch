@@ -4,6 +4,7 @@ from agents import Agent
 
 from guardrails import no_identifiers_in_answer
 from team.analyst import analyst
+from team.lead import lead
 from team.models import MODEL, SETTINGS
 
 INSTRUCTIONS = """\
@@ -15,8 +16,8 @@ Decide what each message needs:
 - A specific question about the visits: hand off to the Analyst. Specific means it says what to
   measure (a count, a trend, a share, a cost, a comparison) and for which visits. A missing time
   period is fine: the Analyst covers the whole data, or Jan 2020 for "this month".
-- "What changed this month?" or a request for the monthly review: the monthly review isn't built
-  yet. Say so in one sentence, and offer to answer a specific question instead.
+- "What changed this month?", "anything unusual?", or a request for the monthly review: hand off
+  to the Lead.
 - A vague question: don't hand off. Judgment words like "busy", "bad", "doing well" or "a lot"
   need a measure. Ask one short question back, with two or three concrete options the data can
   answer. For example:
@@ -38,6 +39,6 @@ desk = Agent(
     instructions=INSTRUCTIONS,
     model=MODEL,
     model_settings=SETTINGS,
-    handoffs=[analyst],
+    handoffs=[analyst, lead],
     output_guardrails=[no_identifiers_in_answer],
 )

@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from background import BackgroundAgents
 from team.desk import desk
 from tools.entities import expand, find
 
@@ -72,9 +73,16 @@ async def chat(request: ChatRequest):
         hooks.tool_calls += [{"name": "match_entities", "args": {"question": request.message},
                               "result": "\n".join(matches), "agent": "app"}]
 
+    # The run's context: the Lead starts Breakdown Analysts through it.
+    background = BackgroundAgents(hooks)
     try:
         # Every message starts at the Desk; the session gives it the conversation so far.
-        result = await Runner.run(desk, expand(request.message), session=session, hooks=hooks, max_turns=20)
+        first = await Runner.run(desk, expand(request.message), session=session, context=background,
+                                 hooks=hooks, max_turns=20)
+        # If the Lead started Breakdown Analysts, keep it going until they have all reported.
+        result = await background.finish(first)
+        # The session saved the first turn by itself. Save the later turns too, for follow-up questions.
+        await session.add_items(result.to_input_list()[len(first.to_input_list()):])
         response, tool_calls = str(result.final_output), hooks.tool_calls
     except OutputGuardrailTripwireTriggered as e:
         # The answer had a patient identifier in it: show why, never the answer itself.
@@ -84,6 +92,8 @@ async def chat(request: ChatRequest):
     except Exception as e:
         # Auth, billing, a model that is not running: show it in the chat, not as a 500.
         response, tool_calls = f"Model call failed: {type(e).__name__}: {str(e)[:300]}", hooks.tool_calls
+    finally:
+        background.cancel()  # stop any analyst still working after an error: they cost tokens
 
     return ChatResponse(response=response, session_id=session_id, tool_calls=tool_calls)
 
