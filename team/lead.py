@@ -1,6 +1,7 @@
 """The Lead: answers "What changed this month?" with detect.py and one Breakdown Analyst per flagged group."""
 
 import json
+from functools import cache
 
 from agents import Agent, function_tool
 
@@ -11,10 +12,12 @@ from team.models import SETTINGS, STRONG_MODEL
 from tools.db import db
 
 
-@function_tool
-def find_changes() -> str:
-    """List the groups whose Jan 2020 visits are far from their usual month, biggest change first.
+# cache: the database is read-only, so the answer can't change while the app runs (it takes ~4 s)
+@cache
+def flagged_changes() -> list[dict]:
+    """The flagged groups, biggest change first. find_changes gives them to the Lead; /changes to the page.
 
+    visits is the line the brief and the cards show: "usual 2,364/month → 1,985 in Jan 2020 (-16.0%)".
     same_change_as names the other flagged groups that are the same change (detect.same_changes).
     """
     with db.cursor() as cursor:  # its own cursor: DuckDB connections aren't thread-safe
@@ -25,12 +28,19 @@ def find_changes() -> str:
         me = (r["dimension"], r["group"])
         return [group for pair in pairs if me in pair for _, group in pair - {me}]
 
-    return json.dumps([
+    return [
         {"dimension": r["dimension"], "group": r["group"], "visits_jan_2020": r["latest"],
          "usual_monthly_visits": r["mean"], "change_pct": r["change_pct"], "z": r["z"],
+         "visits": f"usual {r['mean']:,.0f}/month → {r['latest']:,} in Jan 2020 ({r['change_pct']:+.1f}%)",
          "same_change_as": same_as(r)}
         for r in flagged
-    ])
+    ]
+
+
+@function_tool
+def find_changes() -> str:
+    """List the groups whose Jan 2020 visits are far from their usual month, biggest change first."""
+    return json.dumps(flagged_changes(), ensure_ascii=False)  # ensure_ascii off: keep the → as it is
 
 
 INSTRUCTIONS = f"""\
@@ -46,8 +56,9 @@ You write the monthly review of one hospital's visits: what changed in Jan 2020,
 When the <task-notification> messages arrive, write the brief, in Markdown:
 - A first line: how many groups changed in Jan 2020.
 - "## Explained": one bullet per group whose finding lists segments in explained_by, in the order
-  find_changes gave: the group, its visits (usual -> Jan 2020, change %), then the finding's
-  summary, copied word for word. If you add a number about a segment, a segment "accounts for" its
+  find_changes gave: the group in bold, a colon, its visits line copied as it is, a full stop,
+  then the finding's summary, copied word for word, e.g.
+  "**Humana**: usual 1,121/month → 892 in Jan 2020 (-20.4%). Humana visits fell by 229 to 892. ..." If you add a number about a segment, a segment "accounts for" its
   change, never its Jan 2020 count: 0-17 bronchitis visits rose from 20 to 96, so they account for
   76 of the increase, not 96.
   If find_changes lists groups in its same_change_as, end the bullet with "Same change as" those
@@ -57,7 +68,7 @@ When the <task-notification> messages arrive, write the brief, in Markdown:
   names exactly as find_changes gives them, e.g. [chart: insurer | Humana]. The page puts the
   group's charts there.
 - "## Spread across the group": the groups with no explaining segment, one bullet each with only
-  the group and its visits, e.g. "**80+**: 928.1 -> 1306 (+40.7%)".
+  the group and its visits line, e.g. "**80+**: usual 928/month → 1,306 in Jan 2020 (+40.7%)".
 - If an analyst failed or was stopped, list its group under "## Not checked".
 Use only numbers from find_changes and the findings. Never name or describe individual patients."""
 

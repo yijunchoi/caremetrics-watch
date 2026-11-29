@@ -1,3 +1,4 @@
+import asyncio
 import json
 import uuid
 from pathlib import Path
@@ -5,13 +6,16 @@ from pathlib import Path
 import uvicorn
 from agents import OutputGuardrailTripwireTriggered, Runner, RunHooks, SQLiteSession, set_tracing_disabled
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from background import BackgroundAgents
-from charts import add_charts
+from charts import add_charts, group_charts
+from guardrails import find_identifiers
+from team import breakdown
 from team.desk import desk
+from team.lead import flagged_changes
 from tools.entities import expand, find
 
 load_dotenv()
@@ -98,6 +102,35 @@ async def chat(request: ChatRequest):
         background.cancel()  # stop any analyst still working after an error: they cost tokens
 
     return ChatResponse(response=response, session_id=session_id, tool_calls=tool_calls)
+
+
+@app.get("/changes")
+def changes():
+    """The flagged groups, for the cards along the top. detect.py only: no model, so it's instant."""
+    return flagged_changes()
+
+
+# One Breakdown Analyst run per group, shared by every click on its card
+BRIEFS: dict[tuple[str, str], asyncio.Task] = {}
+
+
+@app.get("/brief")
+async def brief(dimension: str, group: str):
+    """One card's brief: a Breakdown Analyst's finding on that group, and the group's charts."""
+    charts = group_charts(dimension, group)
+    if not charts:  # not a flagged group: don't start an agent on whatever the URL says
+        raise HTTPException(404, f"{dimension} / {group} isn't a flagged group")
+    key = (dimension, group)
+    if key not in BRIEFS:
+        BRIEFS[key] = asyncio.create_task(Runner.run(breakdown.breakdown_analyst, breakdown.task(dimension, group), max_turns=10))
+    try:
+        finding = (await BRIEFS[key]).final_output
+    except Exception as e:
+        BRIEFS.pop(key, None)  # don't keep a failure: the next click tries again
+        return {"error": f"The analysis failed: {type(e).__name__}: {str(e)[:300]}", "charts": charts}
+    if find_identifiers(finding.summary):  # the same check as on every chat answer
+        return {"error": "The analysis included patient-identifying details, so it isn't shown.", "charts": charts}
+    return {"finding": finding.model_dump(), "charts": charts}
 
 
 @app.post("/clear")

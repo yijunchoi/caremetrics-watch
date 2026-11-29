@@ -73,10 +73,14 @@ You explain one flagged change in a hospital's Jan 2020 visits. Your task names 
 )
 
 
+def task(dimension: str, group: str) -> str:
+    """A Breakdown Analyst's task: one flagged group. Used here and by the page's /brief."""
+    return f"Explain the Jan 2020 change in {dimension} = {group!r}."
+
+
 def start(background: BackgroundAgents, dimension: str, group: str) -> str:
     """Start one Breakdown Analyst in the background. Used by start_breakdown and the evals."""
-    prompt = f"Explain the Jan 2020 change in {dimension} = {group!r}."
-    return background.start(breakdown_analyst, prompt, f"Break down {dimension} / {group}")
+    return background.start(breakdown_analyst, task(dimension, group), f"Break down {dimension} / {group}")
 
 
 @function_tool

@@ -15,6 +15,10 @@ from tools.db import db
 SCHEMA = "https://vega.github.io/schema/vega-lite/v5.json"
 MARKER = re.compile(r"\[chart: *(\w+) *\| *(.+?) *\]")
 
+# The page's colours: blue and teal for everything, green and red only for up and down
+BLUE, TEAL, PALE_BLUE, INK = "#1f6f9f", "#2a9d8f", "#8fb8d6", "#33475b"
+UP, DOWN = "#2e7d32", "#c62828"
+
 
 def trend_chart(cursor, row: dict) -> dict:
     """row is one detect() row: its dimension, group, z, and the mean and SD of the 12 months before."""
@@ -40,14 +44,15 @@ def trend_chart(cursor, row: dict) -> dict:
         "width": "container",
         "height": 180,
         "layer": [
-            {"data": {"values": [usual_range]}, "mark": {"type": "rect", "opacity": 0.15},
+            {"data": {"values": [usual_range]}, "mark": {"type": "rect", "opacity": 0.15, "color": TEAL},
              "encoding": {"x": {"field": "start", "type": "temporal", "title": None, "axis": axis}, "x2": {"field": "end"},
                           "y": {"field": "low", "type": "quantitative"}, "y2": {"field": "high"}}},
-            {"data": {"values": months}, "mark": {"type": "line", "point": True},
+            {"data": {"values": months}, "mark": {"type": "line", "point": True, "color": BLUE},
              "encoding": {"x": x, "y": y}},
-            {"data": {"values": [latest]}, "mark": {"type": "point", "filled": True, "size": 120, "color": "#d62728"},
+            {"data": {"values": [latest]},
+             "mark": {"type": "point", "filled": True, "size": 130, "color": UP if row["z"] > 0 else DOWN},
              "encoding": {"x": x, "y": y}},
-            {"data": {"values": [latest]}, "mark": {"type": "text", "align": "right", "dx": -10, "dy": -10},
+            {"data": {"values": [latest]}, "mark": {"type": "text", "align": "right", "dx": -10, "dy": -10, "color": INK},
              "encoding": {"x": x, "y": y, "text": {"field": "label"}}},
         ],
     }
@@ -75,26 +80,28 @@ def breakdown_chart(breakdown: dict) -> dict | None:
         "layer": [
             {"mark": "bar",
              "encoding": {"y": y, "x": {"field": "share_of_change", "type": "quantitative", "title": "% of the change"},
-                          "color": {"field": "dimension", "type": "nominal", "title": None}}},
-            {"mark": {"type": "tick", "color": "black", "thickness": 2},
+                          "color": {"field": "dimension", "type": "nominal", "title": None,
+                                    "scale": {"range": [BLUE, TEAL, PALE_BLUE]}}}},
+            {"mark": {"type": "tick", "color": INK, "thickness": 2},
              "encoding": {"y": y, "x": {"field": "usual_share", "type": "quantitative"}}},
         ],
     }
 
 
-def add_charts(markdown: str) -> str:
-    """Swap each [chart: dimension | group] marker for that flagged group's two charts."""
-    if not MARKER.search(markdown):
-        return markdown
+def group_charts(dimension: str, group: str) -> list[dict]:
+    """A flagged group's charts: its trend, and (if a segment explains it) its breakdown. [] if not flagged."""
     with db.cursor() as cursor:  # its own cursor: DuckDB connections aren't thread-safe
-        flagged = {(r["dimension"], r["group"]): r for r in detect(cursor) if r["flagged"]}
+        row = next((r for r in detect(cursor) if r["flagged"] and (r["dimension"], r["group"]) == (dimension, group)), None)
+        if not row:
+            return []
+        specs = [trend_chart(cursor, row), breakdown_chart(break_down(cursor, dimension, group))]
+    return [spec for spec in specs if spec]
 
-        def charts(marker) -> str:
-            row = flagged.get((marker[1], marker[2]))
-            if not row:
-                return ""  # the Lead named a group that isn't flagged: no chart
-            specs = [trend_chart(cursor, row), breakdown_chart(break_down(cursor, marker[1], marker[2]))]
-            # Blank lines around each block, so Markdown sees them even right after a bullet
-            return "".join(f"\n\n```vega-lite\n{json.dumps(spec)}\n```\n\n" for spec in specs if spec)
 
-        return MARKER.sub(charts, markdown)
+def add_charts(markdown: str) -> str:
+    """Swap each [chart: dimension | group] marker for that group's charts (none if it isn't flagged)."""
+    # Blank lines around each block, so Markdown sees them even right after a bullet
+    return MARKER.sub(
+        lambda marker: "".join(f"\n\n```vega-lite\n{json.dumps(spec)}\n```\n\n" for spec in group_charts(marker[1], marker[2])),
+        markdown,
+    )

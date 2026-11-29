@@ -5,45 +5,196 @@
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>CareMetrics Watch</title>
         <style>
-            body { font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; }
-            .msg { margin: 1rem 0; line-height: 1.5; white-space: pre-wrap; }
-            .you { font-weight: 600; }
+            /* Calm blue and teal for the page; green and red only for up and down */
+            :root {
+                --bg: #f4f7f9; --panel: #ffffff; --line: #dde6ec; --ink: #1d2a35; --muted: #5b6b7a;
+                --blue: #1f6f9f; --teal: #2a9d8f; --tint: #e8f3f6;
+                --up: #2e7d32; --down: #c62828;
+            }
+            * { box-sizing: border-box; }
+            body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+            header { display: flex; align-items: baseline; gap: 1rem; padding: 0.9rem 1.5rem; background: var(--panel); border-bottom: 1px solid var(--line); }
+            header h1 { margin: 0; font-size: 1.15rem; color: var(--blue); }
+            header span { color: var(--muted); }
+            .layout { display: grid; grid-template-columns: minmax(0, 1fr) 400px; height: calc(100vh - 53px); }
+            main { overflow-y: auto; padding: 1.25rem 1.5rem 2rem; }
+            h2 { font-size: 0.95rem; margin: 0 0 0.6rem; }
+            h2 small { font-weight: normal; color: var(--muted); margin-left: 0.4rem; }
+
+            /* The top row: one card per flagged group */
+            .cards { display: flex; gap: 0.75rem; overflow-x: auto; padding-bottom: 0.6rem; }
+            .card { flex: 0 0 200px; text-align: left; font: inherit; color: inherit; cursor: pointer;
+                    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 0.75rem 0.85rem; }
+            .card:hover { border-color: var(--teal); }
+            .card.selected { border-color: var(--teal); box-shadow: 0 0 0 2px var(--tint); background: #fbfeff; }
+            .kind { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--teal); font-weight: 600; }
+            .name { font-weight: 600; margin: 0.1rem 0 0.35rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            .change { font-size: 1.35rem; font-weight: 700; }
+            .up { color: var(--up); } .down { color: var(--down); }
+            .z { color: var(--muted); margin-left: 0.4rem; }
+            .visits { font-size: 0.8rem; color: var(--muted); margin-top: 0.2rem; }
+            .same { display: inline-block; font-size: 0.72rem; color: var(--blue); background: var(--tint); border-radius: 4px; padding: 0 0.35rem; margin-top: 0.4rem; }
+
+            /* The brief of the selected card */
+            .detail { margin-top: 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 1.1rem 1.25rem; }
+            .detail.empty { color: var(--muted); }
+            .detail h3 { margin: 0.1rem 0 0.2rem; font-size: 1.2rem; }
+            .status { color: var(--muted); margin: 0.75rem 0; }
+            .chips span { display: inline-block; background: var(--tint); color: var(--blue); border-radius: 4px; padding: 0.05rem 0.45rem; margin: 0 0.3rem 0.3rem 0; }
+            .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; margin-top: 0.75rem; }
+            .chart { width: 100%; }
+
+            /* The chat side panel */
+            aside { display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); min-height: 0; }
+            .chat-head { display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1rem; border-bottom: 1px solid var(--line); font-weight: 600; }
+            #messages { flex: 1; overflow-y: auto; padding: 0.5rem 1rem; }
+            .msg { margin: 0.75rem 0; white-space: pre-wrap; }
+            .you { font-weight: 600; color: var(--blue); }
             .msg.answer { white-space: normal; } /* Markdown: the HTML sets the line breaks */
-            .answer h2 { font-size: 1.1rem; margin: 1rem 0 0.25rem; }
+            .answer h2 { font-size: 1rem; margin: 0.9rem 0 0.25rem; }
             .answer p, .answer ul { margin: 0.4rem 0; }
+            .answer ul { padding-left: 1.1rem; }
             .answer li { margin: 0.3rem 0; }
-            .chart { width: 100%; margin: 0.75rem 0 1.25rem; }
-            details { margin: 0.25rem 0 0.25rem 1rem; font-size: 0.85rem; color: #555; }
-            pre { white-space: pre-wrap; background: #f4f4f4; padding: 0.5rem; max-height: 300px; overflow: auto; }
-            form { display: flex; gap: 0.5rem; margin-top: 1rem; }
-            input { flex: 1; padding: 0.5rem; }
+            details { margin: 0.2rem 0; font-size: 0.8rem; color: var(--muted); }
+            pre { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem; max-height: 260px; overflow: auto; }
+            form { display: flex; gap: 0.5rem; padding: 0.75rem 1rem; border-top: 1px solid var(--line); }
+            input { flex: 1; padding: 0.5rem 0.6rem; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+            button.plain { font: inherit; padding: 0.4rem 0.8rem; border: 1px solid var(--blue); border-radius: 6px; background: var(--blue); color: white; cursor: pointer; }
+            button.ghost { background: white; color: var(--blue); }
+
+            /* Narrow screens: the chat goes under the dashboard */
+            @media (max-width: 900px) {
+                .layout { grid-template-columns: 1fr; height: auto; }
+                aside { border-left: none; border-top: 1px solid var(--line); height: 80vh; }
+                main { padding: 1rem; }
+            }
         </style>
     </head>
     <body>
-        <h1>CareMetrics Watch</h1>
-        <p>Ask about the hospital's visits, Feb 2018 – Jan 2020. <button id="new">New chat</button></p>
-        <div id="messages"></div>
-        <form id="form">
-            <input id="input" placeholder="e.g. How many ER visits did Medicare patients have this month?" autocomplete="off" />
-            <button>Send</button>
-        </form>
+        <header>
+            <h1>CareMetrics Watch</h1>
+            <span>Hospital visits, Feb 2018 – Jan 2020 · latest month Jan 2020</span>
+        </header>
+        <div class="layout">
+            <main>
+                <h2>Flagged in Jan 2020 <small id="count">loading…</small></h2>
+                <div id="cards" class="cards"></div>
+                <section id="detail" class="detail empty">Select a card to see its brief.</section>
+            </main>
+            <aside>
+                <div class="chat-head">Ask the data <button id="new" class="plain ghost">New chat</button></div>
+                <div id="messages"></div>
+                <form id="form">
+                    <input id="input" placeholder="e.g. What changed this month?" autocomplete="off" />
+                    <button class="plain">Send</button>
+                </form>
+            </aside>
+        </div>
+
         <!-- marked turns the agents' Markdown into HTML; DOMPurify strips anything in it that could run script -->
         <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
         <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
-        <!-- Vega-Lite draws the brief's charts -->
+        <!-- Vega-Lite draws the charts -->
         <script src="https://cdnjs.cloudflare.com/ajax/libs/vega/5.30.0/vega.min.js"></script>
         <script src="https://cdnjs.cloudflare.com/ajax/libs/vega-lite/5.21.0/vega-lite.min.js"></script>
         <script src="https://cdnjs.cloudflare.com/ajax/libs/vega-embed/6.26.0/vega-embed.min.js"></script>
         <script>
+            const KINDS = { visit_type: "Visit type", insurer: "Insurer", diagnosis: "Diagnosis", age_band: "Age band" };
+            // The charts' axes and titles in the page's quiet greys
+            const VEGA = {
+                actions: false,
+                config: {
+                    font: "system-ui, sans-serif", view: { stroke: null },
+                    axis: { labelColor: "#5b6b7a", titleColor: "#5b6b7a", gridColor: "#e6edf2", domainColor: "#c9d6df", tickColor: "#c9d6df" },
+                    title: { color: "#1d2a35", subtitleColor: "#5b6b7a", anchor: "start", fontSize: 13 },
+                    legend: { labelColor: "#5b6b7a" },
+                },
+            };
+            const number = (n) => Math.round(n).toLocaleString("en-US");
+            const short = (group) => group.replace(/ \((disorder|finding)\)$/, ""); // "Anemia (disorder)" -> "Anemia"
+
+            function el(tag, className, text) {
+                const node = document.createElement(tag);
+                if (className) node.className = className;
+                if (text !== undefined) node.textContent = text;
+                return node;
+            }
+
+            // The parts every card and brief show: "▲ +34.2%  z = 6.4" and "usual 281/month → 377 in Jan 2020"
+            function changeLine(c) {
+                const line = el("div");
+                line.append(el("span", "change " + (c.z > 0 ? "up" : "down"), (c.z > 0 ? "▲ " : "▼ ") + (c.change_pct > 0 ? "+" : "") + c.change_pct + "%"));
+                line.append(el("span", "z", "z = " + c.z));
+                return line;
+            }
+            const visitsLine = (c) => el("div", "visits", `usual ${number(c.usual_monthly_visits)}/month → ${number(c.visits_jan_2020)} in Jan 2020`);
+
+            // --- The cards ---
+
+            let selected = null; // the card whose brief is open
+
+            async function loadCards() {
+                const changes = await (await fetch("/changes")).json();
+                document.getElementById("count").textContent = `${changes.length} groups more than 2 SD from their usual month`;
+                const cards = document.getElementById("cards");
+                changes.forEach((c) => {
+                    const card = el("button", "card");
+                    card.title = c.group;
+                    card.append(el("div", "kind", KINDS[c.dimension]), el("div", "name", short(c.group)), changeLine(c), visitsLine(c));
+                    if (c.same_change_as.length) card.append(el("div", "same", "Same change as " + c.same_change_as.map(short).join(", ")));
+                    card.addEventListener("click", () => openBrief(c, card));
+                    cards.append(card);
+                });
+            }
+
+            async function openBrief(c, card) {
+                document.querySelectorAll(".card.selected").forEach((other) => other.classList.remove("selected"));
+                card.classList.add("selected");
+                selected = c;
+                const detail = document.getElementById("detail");
+                detail.className = "detail";
+                detail.replaceChildren(el("div", "kind", KINDS[c.dimension]), el("h3", "", c.group), changeLine(c), visitsLine(c),
+                                       el("div", "status", "A Breakdown Analyst is looking at where this change came from… (about 15 s the first time)"));
+
+                const res = await fetch(`/brief?dimension=${encodeURIComponent(c.dimension)}&group=${encodeURIComponent(c.group)}`);
+                const brief = await res.json();
+                if (selected !== c) return; // another card was clicked meanwhile
+                detail.querySelector(".status").remove();
+
+                if (brief.error) {
+                    detail.append(el("p", "status", brief.error));
+                } else {
+                    const f = brief.finding;
+                    detail.append(el("p", "", f.summary));
+                    const chips = el("div", "chips");
+                    if (f.explained_by.length) {
+                        chips.append(el("strong", "", "Explained by "));
+                        f.explained_by.forEach((s) => chips.append(el("span", "", `${KINDS[s.dimension]}: ${s.segment}`)));
+                    } else {
+                        chips.append(el("strong", "", "Spread across the group: "), document.createTextNode("no single segment explains it."));
+                    }
+                    detail.append(chips);
+                    if (c.same_change_as.length) detail.append(el("div", "same", "Same change as " + c.same_change_as.join(", ")));
+                }
+                const charts = el("div", "charts");
+                detail.append(charts);
+                brief.charts.forEach((spec) => {
+                    const chart = el("div", "chart");
+                    charts.append(chart);
+                    vegaEmbed(chart, spec, VEGA);
+                });
+            }
+
+            // --- The chat ---
+
             let sessionId = null;
             const messages = document.getElementById("messages");
             const input = document.getElementById("input");
 
             function add(className, text) {
-                const div = document.createElement("div");
-                div.className = "msg " + className;
-                div.textContent = text;
+                const div = el("div", "msg " + className, text);
                 messages.appendChild(div);
+                div.scrollIntoView({ block: "end" });
                 return div;
             }
 
@@ -52,21 +203,17 @@
                 const div = add("answer", "");
                 div.innerHTML = DOMPurify.sanitize(marked.parse(markdown));
                 div.querySelectorAll("code.language-vega-lite").forEach((code) => {
-                    const chart = document.createElement("div");
-                    chart.className = "chart";
+                    const chart = el("div", "chart");
                     code.parentElement.replaceWith(chart); // replace the whole <pre>
-                    vegaEmbed(chart, JSON.parse(code.textContent), { actions: false });
+                    vegaEmbed(chart, JSON.parse(code.textContent), VEGA);
                 });
             }
 
             // One folded line per tool call: who called what, with the arguments and result inside.
             function addToolCall(call) {
-                const details = document.createElement("details");
-                const summary = document.createElement("summary");
-                summary.textContent = call.agent + " → " + call.name;
-                const pre = document.createElement("pre");
-                pre.textContent = JSON.stringify(call.args, null, 2) + "\n\n" + call.result;
-                details.append(summary, pre);
+                const details = el("details");
+                const pre = el("pre", "", JSON.stringify(call.args, null, 2) + "\n\n" + call.result);
+                details.append(el("summary", "", call.agent + " → " + call.name), pre);
                 messages.appendChild(details);
             }
 
@@ -75,7 +222,7 @@
                 const message = input.value.trim();
                 if (!message) return;
                 input.value = "";
-                add("you", "You: " + message);
+                add("you", message);
                 const waiting = add("", "…");
                 const res = await fetch("/chat", {
                     method: "POST",
@@ -94,6 +241,8 @@
                 sessionId = null;
                 messages.innerHTML = "";
             });
+
+            loadCards();
         </script>
     </body>
 </html>
