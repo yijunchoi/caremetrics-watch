@@ -75,4 +75,9 @@ for text, expected in ANSWER_CASES:
     result = asyncio.run(no_identifiers_in_answer.guardrail_function(None, None, text))
     report(no_identifiers_in_answer.name, text, expected, REJECT if result.tripwire_triggered else ALLOW)
 
+# A rejection must not quote the small number it found: the model reads it, and would pass it on.
+small = json.dumps({"columns": ["visits", "patients"], "rows": [[2, 2]]})
+message = no_small_groups.guardrail_function(SimpleNamespace(context=None, output=small)).behavior["message"]
+report("no_small_groups", "the rejection doesn't say the 2", "hidden", "said" if "2" in message.replace("11", "") else "hidden")
+
 print("\nPASS" if not failures else f"\nFAIL: {failures} cases")

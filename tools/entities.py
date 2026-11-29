@@ -71,6 +71,8 @@ for (value,) in db.execute("SELECT DISTINCT REASONDESCRIPTION FROM encounters WH
     TERMS[_plain(value)] = ("diagnosis", [value])
 for (value,) in db.execute("SELECT DISTINCT AGE_BAND FROM encounters").fetchall():
     TERMS[value] = ("age band", [value])
+    if "-" in value:  # people also write "18 to 34"
+        TERMS[value.replace("-", " to ")] = ("age band", [value])
 TERMS |= {phrase: ("visit type", [value]) for phrase, value in VISIT_TYPES.items()}
 TERMS |= {phrase: ("insurer", [value]) for phrase, value in INSURERS.items()}
 TERMS |= {phrase: ("diagnosis", values) for phrase, values in DIAGNOSES.items()}

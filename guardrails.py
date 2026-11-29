@@ -140,10 +140,10 @@ def no_small_groups(data) -> ToolGuardrailFunctionOutput:
     for i, column in enumerate(result.get("columns", [])):
         if not COUNT_COLUMN.search(column.lower()):
             continue
-        small = [row[i] for row in result["rows"] if isinstance(row[i], int) and 0 < row[i] < SMALLEST_GROUP]
-        if small:
+        if any(isinstance(row[i], int) and 0 < row[i] < SMALLEST_GROUP for row in result["rows"]):
+            # Never quote the small numbers here: the model reads this message, and would pass them on.
             return ToolGuardrailFunctionOutput.reject_content(
-                f"Rejected: column '{column}' has groups of fewer than {SMALLEST_GROUP} ({small[:5]}). "
+                f"Rejected: column '{column}' has groups of fewer than {SMALLEST_GROUP}. "
                 f"Leave them out with HAVING count(DISTINCT PATIENT) >= {SMALLEST_GROUP}, "
                 f"and say 'fewer than {SMALLEST_GROUP}' if they matter."
             )
