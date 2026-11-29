@@ -1,0 +1,100 @@
+"""Vega-Lite charts for the brief. Code builds them from the data: the model never writes a number in one.
+
+The Lead marks where charts go with a line like [chart: insurer | Humana]. add_charts() swaps each
+marker for two charts, as ```vega-lite code blocks that the page draws:
+- trend_chart: the group's visits per month, its usual range (mean +- 2 SD), and Jan 2020 marked.
+- breakdown_chart: the segments that explain the change: their share of the change vs their usual share.
+"""
+
+import json
+import re
+
+from detect import BASELINE_MONTHS, THRESHOLD, break_down, detect, explaining_segments, monthly_visits
+from tools.db import db
+
+SCHEMA = "https://vega.github.io/schema/vega-lite/v5.json"
+MARKER = re.compile(r"\[chart: *(\w+) *\| *(.+?) *\]")
+
+
+def trend_chart(cursor, row: dict) -> dict:
+    """row is one detect() row: its dimension, group, z, and the mean and SD of the 12 months before."""
+    # No time zone on the dates: the browser reads them as local midnight on the 1st. With "2020-01-01"
+    # alone it reads midnight UTC, which is Dec 31 in New York, and Jan 2020 lands on the Dec side.
+    months = [{"month": f"{month}T00:00:00", "visits": visits}
+              for month, visits in monthly_visits(cursor, row["dimension"], row["group"])]
+    usual_range = {
+        "start": months[-BASELINE_MONTHS - 1]["month"],  # the first of the 12 months before
+        "end": months[-1]["month"],
+        "low": row["mean"] - THRESHOLD * row["sd"],
+        "high": row["mean"] + THRESHOLD * row["sd"],
+    }
+    latest = {**months[-1], "label": f"Jan 2020: z = {row['z']}"}
+    # A label every 3 months, e.g. "Jan 2020"; every layer shares it, so the axis is drawn once
+    axis = {"format": "%b %Y", "tickCount": {"interval": "month", "step": 3}, "labelAngle": -40}
+    x = {"field": "month", "type": "temporal", "title": None, "axis": axis}
+    y = {"field": "visits", "type": "quantitative", "title": "Visits", "scale": {"zero": False}}
+    return {
+        "$schema": SCHEMA,
+        "title": {"text": f"{row['group']}: visits per month",
+                  "subtitle": f"Shaded: the usual range, mean ± {THRESHOLD:g} SD of the 12 months before Jan 2020"},
+        "width": "container",
+        "height": 180,
+        "layer": [
+            {"data": {"values": [usual_range]}, "mark": {"type": "rect", "opacity": 0.15},
+             "encoding": {"x": {"field": "start", "type": "temporal", "title": None, "axis": axis}, "x2": {"field": "end"},
+                          "y": {"field": "low", "type": "quantitative"}, "y2": {"field": "high"}}},
+            {"data": {"values": months}, "mark": {"type": "line", "point": True},
+             "encoding": {"x": x, "y": y}},
+            {"data": {"values": [latest]}, "mark": {"type": "point", "filled": True, "size": 120, "color": "#d62728"},
+             "encoding": {"x": x, "y": y}},
+            {"data": {"values": [latest]}, "mark": {"type": "text", "align": "right", "dx": -10, "dy": -10},
+             "encoding": {"x": x, "y": y, "text": {"field": "label"}}},
+        ],
+    }
+
+
+def breakdown_chart(breakdown: dict) -> dict | None:
+    """For each dimension with a segment that explains the change: every segment's share of it."""
+    dimensions = sorted({dimension for dimension, _ in explaining_segments(breakdown)})
+    if not dimensions:
+        return None
+    rows = [
+        {"dimension": dimension, "segment": s["segment"],
+         "share_of_change": s["share_of_change_pct"], "usual_share": s["usual_share_pct"]}
+        for dimension in dimensions
+        for s in breakdown["breakdowns"][dimension]
+    ]
+    y = {"field": "segment", "type": "nominal", "title": None,
+         "sort": {"field": "share_of_change", "order": "descending"}}
+    return {
+        "$schema": SCHEMA,
+        "title": {"text": f"{breakdown['group']}: where the change came from",
+                  "subtitle": "Bar: the segment's share of the change. Tick: its usual share of the visits."},
+        "width": "container",
+        "data": {"values": rows},
+        "layer": [
+            {"mark": "bar",
+             "encoding": {"y": y, "x": {"field": "share_of_change", "type": "quantitative", "title": "% of the change"},
+                          "color": {"field": "dimension", "type": "nominal", "title": None}}},
+            {"mark": {"type": "tick", "color": "black", "thickness": 2},
+             "encoding": {"y": y, "x": {"field": "usual_share", "type": "quantitative"}}},
+        ],
+    }
+
+
+def add_charts(markdown: str) -> str:
+    """Swap each [chart: dimension | group] marker for that flagged group's two charts."""
+    if not MARKER.search(markdown):
+        return markdown
+    with db.cursor() as cursor:  # its own cursor: DuckDB connections aren't thread-safe
+        flagged = {(r["dimension"], r["group"]): r for r in detect(cursor) if r["flagged"]}
+
+        def charts(marker) -> str:
+            row = flagged.get((marker[1], marker[2]))
+            if not row:
+                return ""  # the Lead named a group that isn't flagged: no chart
+            specs = [trend_chart(cursor, row), breakdown_chart(break_down(cursor, marker[1], marker[2]))]
+            # Blank lines around each block, so Markdown sees them even right after a bullet
+            return "".join(f"\n\n```vega-lite\n{json.dumps(spec)}\n```\n\n" for spec in specs if spec)
+
+        return MARKER.sub(charts, markdown)

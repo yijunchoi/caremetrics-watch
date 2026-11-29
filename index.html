@@ -12,6 +12,7 @@
             .answer h2 { font-size: 1.1rem; margin: 1rem 0 0.25rem; }
             .answer p, .answer ul { margin: 0.4rem 0; }
             .answer li { margin: 0.3rem 0; }
+            .chart { width: 100%; margin: 0.75rem 0 1.25rem; }
             details { margin: 0.25rem 0 0.25rem 1rem; font-size: 0.85rem; color: #555; }
             pre { white-space: pre-wrap; background: #f4f4f4; padding: 0.5rem; max-height: 300px; overflow: auto; }
             form { display: flex; gap: 0.5rem; margin-top: 1rem; }
@@ -29,6 +30,10 @@
         <!-- marked turns the agents' Markdown into HTML; DOMPurify strips anything in it that could run script -->
         <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
         <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+        <!-- Vega-Lite draws the brief's charts -->
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/vega/5.30.0/vega.min.js"></script>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/vega-lite/5.21.0/vega-lite.min.js"></script>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/vega-embed/6.26.0/vega-embed.min.js"></script>
         <script>
             let sessionId = null;
             const messages = document.getElementById("messages");
@@ -42,10 +47,16 @@
                 return div;
             }
 
-            // An agent's answer, rendered as Markdown
+            // An agent's answer, rendered as Markdown. Each ```vega-lite block in it becomes a chart.
             function addAnswer(markdown) {
                 const div = add("answer", "");
                 div.innerHTML = DOMPurify.sanitize(marked.parse(markdown));
+                div.querySelectorAll("code.language-vega-lite").forEach((code) => {
+                    const chart = document.createElement("div");
+                    chart.className = "chart";
+                    code.parentElement.replaceWith(chart); // replace the whole <pre>
+                    vegaEmbed(chart, JSON.parse(code.textContent), { actions: false });
+                });
             }
 
             // One folded line per tool call: who called what, with the arguments and result inside.

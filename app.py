@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from background import BackgroundAgents
+from charts import add_charts
 from team.desk import desk
 from tools.entities import expand, find
 
@@ -83,7 +84,8 @@ async def chat(request: ChatRequest):
         result = await background.finish(first)
         # The session saved the first turn by itself. Save the later turns too, for follow-up questions.
         await session.add_items(result.to_input_list()[len(first.to_input_list()):])
-        response, tool_calls = str(result.final_output), hooks.tool_calls
+        # The Lead marks where charts go; code builds them. The session keeps the short markers.
+        response, tool_calls = add_charts(str(result.final_output)), hooks.tool_calls
     except OutputGuardrailTripwireTriggered as e:
         # The answer had a patient identifier in it: show why, never the answer itself.
         found = ", ".join(e.guardrail_result.output.output_info["found"])

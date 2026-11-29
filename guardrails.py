@@ -24,9 +24,8 @@ from agents import (
     tool_output_guardrail,
 )
 
+from detect import SMALLEST_GROUP  # 11: break_down() leaves out smaller segments too
 from tools.db import db
-
-SMALLEST_GROUP = 11
 
 # --- What identifies a patient ---
 

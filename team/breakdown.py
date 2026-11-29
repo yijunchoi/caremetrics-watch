@@ -7,13 +7,14 @@ from pydantic import BaseModel
 
 from background import BackgroundAgents
 from detect import break_down
+from guardrails import no_small_groups
 from team.models import SETTINGS, STRONG_MODEL
 from tools.db import db
 
 
-@function_tool(name_override="break_down")
+@function_tool(name_override="break_down", tool_output_guardrails=[no_small_groups])
 def break_down_tool(dimension: str, group: str) -> str:
-    """Split one group's Jan 2020 change by each other dimension.
+    """Split one group's Jan 2020 change by each other dimension. Segments under 11 patients are left out.
 
     Args:
         dimension: The flagged group's dimension: 'visit_type', 'insurer', 'diagnosis' or 'age_band'.
@@ -22,9 +23,13 @@ def break_down_tool(dimension: str, group: str) -> str:
     # Each call gets its own cursor: DuckDB connections aren't thread-safe.
     with db.cursor() as cursor:
         try:
-            return json.dumps(break_down(cursor, dimension, group))
+            result = break_down(cursor, dimension, group)
         except (KeyError, ZeroDivisionError) as e:
             return json.dumps({"error": f"Can't break down {dimension} / {group}: {e!r}"})
+    # One table, in the columns-and-rows shape run_sql returns, so no_small_groups can check it.
+    segments = [{"dimension": other, **s} for other, ss in result.pop("breakdowns").items() for s in ss]
+    columns = list(segments[0]) if segments else []
+    return json.dumps({"group": result, "columns": columns, "rows": [list(s.values()) for s in segments]})
 
 
 class Segment(BaseModel):
@@ -44,7 +49,8 @@ breakdown_analyst = Agent(
     instructions="""\
 You explain one flagged change in a hospital's Jan 2020 visits. Your task names the group.
 
-1. Call break_down once, with the group's dimension and name.
+1. Call break_down once, with the group's dimension and name. It returns the group's totals and
+   one row per segment. Segments under 11 patients are left out: never mention or guess them.
 2. For each segment it lists, share_of_change_pct is how much of the group's change came from that
    segment, and usual_share_pct is how much of the group's visits it usually has. If the change
    were spread evenly, the two would be about equal.
@@ -56,8 +62,10 @@ You explain one flagged change in a hospital's Jan 2020 visits. Your task names 
    two dimensions at once, e.g. age band 80+ and insurer Medicare. If no segment qualifies, list
    none: the change is spread across the group.
 5. In summary, say in one or two plain sentences where the change came from, with the numbers
-   (e.g. "Emergency visits rose by 96 to 377; patients 80+ account for 123 of them, though they
-   are usually 12% of emergency visits."). If none qualifies, say the change is spread evenly.""",
+   (e.g. "Emergency visits rose by 96 to 377. Visits by patients 80+ rose by 123, from 34 to 157,
+   though they are usually 12% of emergency visits."). A segment's part of the change is its
+   change column, never its visits_latest: say "rose by 123", not "account for 157". If none
+   qualifies, say the change is spread evenly.""",
     model=STRONG_MODEL,
     model_settings=SETTINGS,
     tools=[break_down_tool],

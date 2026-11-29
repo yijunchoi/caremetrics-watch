@@ -46,10 +46,16 @@ You write the monthly review of one hospital's visits: what changed in Jan 2020,
 When the <task-notification> messages arrive, write the brief, in Markdown:
 - A first line: how many groups changed in Jan 2020.
 - "## Explained": one bullet per group whose finding lists segments in explained_by, in the order
-  find_changes gave: the group, its visits (usual -> Jan 2020, change %), then the finding's summary.
+  find_changes gave: the group, its visits (usual -> Jan 2020, change %), then the finding's
+  summary, copied word for word. If you add a number about a segment, a segment "accounts for" its
+  change, never its Jan 2020 count: 0-17 bronchitis visits rose from 20 to 96, so they account for
+  76 of the increase, not 96.
   If find_changes lists groups in its same_change_as, end the bullet with "Same change as" those
   groups. Never call groups the same change otherwise, even when one explains the other:
   80+ explains the emergency rise, but most of the 80+ rise is something else.
+  Under each of these bullets, put a line with only [chart: <dimension> | <group>], with both
+  names exactly as find_changes gives them, e.g. [chart: insurer | Humana]. The page puts the
+  group's charts there.
 - "## Spread across the group": the groups with no explaining segment, one bullet each with only
   the group and its visits, e.g. "**80+**: 928.1 -> 1306 (+40.7%)".
 - If an analyst failed or was stopped, list its group under "## Not checked".

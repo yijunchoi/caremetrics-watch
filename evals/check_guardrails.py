@@ -43,6 +43,9 @@ RESULT_CASES = [
     (no_small_groups, {"columns": ["year", "month_number"], "rows": [[2019, 3]]}, ALLOW),
     (no_small_groups, {"columns": ["insurer", "visits", "patients"], "rows": [["Dual Eligible", 11, 9]]}, REJECT),
     (no_small_groups, {"columns": ["insurer", "visits"], "rows": [["Medicare", 2563]]}, REJECT),  # no patient count
+    # break_down's table: a segment of 7 patients in Jan 2020
+    (no_small_groups, {"columns": ["dimension", "segment", "visits_latest", "patients_latest", "patients_before"],
+                       "rows": [["age_band", "80+", 123, 98, 310], ["insurer", "Humana", 12, 7, 40]]}, REJECT),
 ]
 ANSWER_CASES = [
     ("Medicare had 2,563 visits in Jan 2020.", ALLOW),
