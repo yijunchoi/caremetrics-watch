@@ -8,6 +8,10 @@
             body { font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; }
             .msg { margin: 1rem 0; line-height: 1.5; white-space: pre-wrap; }
             .you { font-weight: 600; }
+            .msg.answer { white-space: normal; } /* Markdown: the HTML sets the line breaks */
+            .answer h2 { font-size: 1.1rem; margin: 1rem 0 0.25rem; }
+            .answer p, .answer ul { margin: 0.4rem 0; }
+            .answer li { margin: 0.3rem 0; }
             details { margin: 0.25rem 0 0.25rem 1rem; font-size: 0.85rem; color: #555; }
             pre { white-space: pre-wrap; background: #f4f4f4; padding: 0.5rem; max-height: 300px; overflow: auto; }
             form { display: flex; gap: 0.5rem; margin-top: 1rem; }
@@ -22,6 +26,9 @@
             <input id="input" placeholder="e.g. How many ER visits did Medicare patients have this month?" autocomplete="off" />
             <button>Send</button>
         </form>
+        <!-- marked turns the agents' Markdown into HTML; DOMPurify strips anything in it that could run script -->
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
         <script>
             let sessionId = null;
             const messages = document.getElementById("messages");
@@ -33,6 +40,12 @@
                 div.textContent = text;
                 messages.appendChild(div);
                 return div;
+            }
+
+            // An agent's answer, rendered as Markdown
+            function addAnswer(markdown) {
+                const div = add("answer", "");
+                div.innerHTML = DOMPurify.sanitize(marked.parse(markdown));
             }
 
             // One folded line per tool call: who called what, with the arguments and result inside.
@@ -62,7 +75,7 @@
                 waiting.remove();
                 sessionId = data.session_id;
                 data.tool_calls.forEach(addToolCall);
-                add("", data.response);
+                addAnswer(data.response);
             });
 
             document.getElementById("new").addEventListener("click", async () => {

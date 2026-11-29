@@ -4,7 +4,7 @@ import json
 
 from agents import Agent, function_tool
 
-from detect import THRESHOLD, detect
+from detect import THRESHOLD, detect, same_changes
 from guardrails import no_identifiers_in_answer
 from team.breakdown import start_breakdown
 from team.models import SETTINGS, STRONG_MODEL
@@ -13,12 +13,22 @@ from tools.db import db
 
 @function_tool
 def find_changes() -> str:
-    """List the groups whose Jan 2020 visits are far from their usual month, biggest change first."""
+    """List the groups whose Jan 2020 visits are far from their usual month, biggest change first.
+
+    same_change_as names the other flagged groups that are the same change (detect.same_changes).
+    """
     with db.cursor() as cursor:  # its own cursor: DuckDB connections aren't thread-safe
         flagged = [row for row in detect(cursor) if row["flagged"]]
+        pairs = same_changes(cursor, [(r["dimension"], r["group"]) for r in flagged])
+
+    def same_as(r):  # the other flagged groups that are this same change
+        me = (r["dimension"], r["group"])
+        return [group for pair in pairs if me in pair for _, group in pair - {me}]
+
     return json.dumps([
         {"dimension": r["dimension"], "group": r["group"], "visits_jan_2020": r["latest"],
-         "usual_monthly_visits": r["mean"], "change_pct": r["change_pct"], "z": r["z"]}
+         "usual_monthly_visits": r["mean"], "change_pct": r["change_pct"], "z": r["z"],
+         "same_change_as": same_as(r)}
         for r in flagged
     ])
 
@@ -37,8 +47,9 @@ When the <task-notification> messages arrive, write the brief, in Markdown:
 - A first line: how many groups changed in Jan 2020.
 - "## Explained": one bullet per group whose finding lists segments in explained_by, in the order
   find_changes gave: the group, its visits (usual -> Jan 2020, change %), then the finding's summary.
-  When a group's cause is another flagged group (emergency explained by age 80+, and 80+ is
-  flagged too), say they are the same change.
+  If find_changes lists groups in its same_change_as, end the bullet with "Same change as" those
+  groups. Never call groups the same change otherwise, even when one explains the other:
+  80+ explains the emergency rise, but most of the 80+ rise is something else.
 - "## Spread across the group": the groups with no explaining segment, one bullet each with only
   the group and its visits, e.g. "**80+**: 928.1 -> 1306 (+40.7%)".
 - If an analyst failed or was stopped, list its group under "## Not checked".

@@ -146,6 +146,30 @@ def explaining_segments(breakdown: dict) -> set[tuple[str, str]]:
     }
 
 
+def same_changes(db, flagged: list[tuple[str, str]]) -> set[frozenset]:
+    """Pairs of flagged groups that are one change seen twice, like Humana and 18-34.
+
+    Two groups are the same change when each holds at least half of the other's change: the
+    Humana drop was almost all 18-34 visits, and those visits are over half of the 18-34 drop.
+    One way is not enough: 80+ holds most of the emergency rise, but emergency is only a third of
+    the 80+ rise, so the 80+ rise is mostly something else.
+    """
+    breakdowns = {group: break_down(db, *group) for group in flagged}  # once each: they're slow
+
+    def share(a, b):  # b's share of a's change, if b is among a's segments
+        for segment in breakdowns[a]["breakdowns"].get(b[0], []):
+            if segment["segment"] == b[1]:
+                return segment["share_of_change_pct"]
+        return 0
+
+    return {
+        frozenset([a, b])
+        for i, a in enumerate(flagged)
+        for b in flagged[i + 1:]
+        if a[0] != b[0] and share(a, b) >= MIN_SHARE_OF_CHANGE and share(b, a) >= MIN_SHARE_OF_CHANGE
+    }
+
+
 if __name__ == "__main__":
     db = duckdb.connect("data/hospital.duckdb", read_only=True)
     rows = detect(db)
