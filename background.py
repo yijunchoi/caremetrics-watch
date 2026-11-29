@@ -75,6 +75,10 @@ class BackgroundAgents:
             result = await Runner.run(result.last_agent, history, context=self, hooks=self.hooks, max_turns=max_turns)
         return result
 
+    def progress(self) -> dict:
+        """How many sub-agents were started and how many have stopped, for the page's progress line."""
+        return {"started": len(self.runs), "done": sum(run.done() for run in self.runs)}
+
     def cancel(self) -> None:
         for run in self.runs:
             run.cancel()

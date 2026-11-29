@@ -5,7 +5,7 @@ from functools import cache
 
 from agents import Agent, function_tool
 
-from detect import RED_Z, THRESHOLD, detect, same_changes
+from detect import RED_Z, THRESHOLD, break_down, detect, explaining_segments, monthly_visits, same_changes
 from guardrails import no_identifiers_in_answer
 from team.breakdown import start_breakdown
 from team.models import SETTINGS, STRONG_MODEL
@@ -19,29 +19,45 @@ def flagged_changes() -> list[dict]:
 
     visits is the line the brief and the cards show: "usual 2,364/month → 1,985 in Jan 2020 (-16.0%)".
     same_change_as names the other flagged groups that are the same change (detect.same_changes).
+    For the page only: explained_by, the segments that explain the change (detect.explaining_segments,
+    so the same rule as the analysts), and months, the group's visits per month for the sparkline.
     """
     with db.cursor() as cursor:  # its own cursor: DuckDB connections aren't thread-safe
         flagged = [row for row in detect(cursor) if row["flagged"]]
-        pairs = same_changes(cursor, [(r["dimension"], r["group"]) for r in flagged])
+        # Each group's breakdown once: same_changes and explained_by both use it
+        breakdowns = {(r["dimension"], r["group"]): break_down(cursor, r["dimension"], r["group"]) for r in flagged}
+        months = {key: [visits for _, visits in monthly_visits(cursor, *key)] for key in breakdowns}
+    pairs = same_changes(breakdowns)
 
-    def same_as(r):  # the other flagged groups that are this same change
-        me = (r["dimension"], r["group"])
+    def same_as(me):  # the other flagged groups that are this same change
         return [group for pair in pairs if me in pair for _, group in pair - {me}]
 
-    return [
-        {"dimension": r["dimension"], "group": r["group"], "visits_jan_2020": r["latest"],
-         "usual_monthly_visits": r["mean"], "change_pct": r["change_pct"], "z": r["z"],
-         "visits": f"usual {r['mean']:,.0f}/month → {r['latest']:,} in Jan 2020 ({r['change_pct']:+.1f}%)",
-         "level": "red" if abs(r["z"]) > RED_Z else "amber",
-         "same_change_as": same_as(r)}
-        for r in flagged
-    ]
+    def explained_by(key):  # e.g. [{"dimension": "age_band", "segment": "80+"}]
+        return [{"dimension": d, "segment": s} for d, s in sorted(explaining_segments(breakdowns[key]))]
+
+    changes = []
+    for r in flagged:
+        key = (r["dimension"], r["group"])
+        changes.append({
+            "dimension": r["dimension"], "group": r["group"], "visits_jan_2020": r["latest"],
+            "usual_monthly_visits": r["mean"], "change_pct": r["change_pct"], "z": r["z"],
+            "visits": f"usual {r['mean']:,.0f}/month → {r['latest']:,} in Jan 2020 ({r['change_pct']:+.1f}%)",
+            "level": "red" if abs(r["z"]) > RED_Z else "amber",
+            "same_change_as": same_as(key),
+            "explained_by": explained_by(key),
+            "months": months[key],
+        })
+    return changes
+
+
+PAGE_ONLY = {"explained_by", "months"}  # the Lead gets the analysts' findings for these instead
 
 
 @function_tool
 def find_changes() -> str:
     """List the groups whose Jan 2020 visits are far from their usual month, biggest change first."""
-    return json.dumps(flagged_changes(), ensure_ascii=False)  # ensure_ascii off: keep the → as it is
+    changes = [{k: v for k, v in c.items() if k not in PAGE_ONLY} for c in flagged_changes()]
+    return json.dumps(changes, ensure_ascii=False)  # ensure_ascii off: keep the → as it is
 
 
 INSTRUCTIONS = f"""\

@@ -44,6 +44,8 @@ class RecordToolCalls(RunHooks):
 
 
 SESSIONS_DB = "conversations.db"
+# The background agents of each chat request still running, by session id, for /progress
+RUNNING: dict[str, BackgroundAgents] = {}
 
 app = FastAPI()
 
@@ -80,6 +82,7 @@ async def chat(request: ChatRequest):
 
     # The run's context: the Lead starts Breakdown Analysts through it.
     background = BackgroundAgents(hooks)
+    RUNNING[session_id] = background  # so /progress can say how many analysts are done
     try:
         # Every message starts at the Desk; the session gives it the conversation so far.
         first = await Runner.run(desk, expand(request.message), session=session, context=background,
@@ -100,14 +103,31 @@ async def chat(request: ChatRequest):
         response, tool_calls = f"Model call failed: {type(e).__name__}: {str(e)[:300]}", hooks.tool_calls
     finally:
         background.cancel()  # stop any analyst still working after an error: they cost tokens
+        RUNNING.pop(session_id, None)
 
     return ChatResponse(response=response, session_id=session_id, tool_calls=tool_calls)
 
 
+@app.get("/progress")
+def progress(session_id: str):
+    """While a chat request runs: how many Breakdown Analysts it started, and how many are done."""
+    background = RUNNING.get(session_id)
+    return background.progress() if background else {"started": 0, "done": 0}
+
+
 @app.get("/changes")
 def changes():
-    """The flagged groups, for the cards along the top. detect.py only: no model, so it's instant."""
+    """The flagged groups, for the cards. detect.py only: no model, so it's instant after the first call."""
     return flagged_changes()
+
+
+@app.get("/charts")
+def charts(dimension: str, group: str):
+    """One flagged group's two charts, so the page can draw them before its analyst finishes."""
+    specs = group_charts(dimension, group)
+    if not specs:
+        raise HTTPException(404, f"{dimension} / {group} isn't a flagged group")
+    return specs
 
 
 # One Breakdown Analyst run per group, shared by every click on its card

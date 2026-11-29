@@ -15,9 +15,10 @@ from tools.db import db
 SCHEMA = "https://vega.github.io/schema/vega-lite/v5.json"
 MARKER = re.compile(r"\[chart: *(\w+) *\| *(.+?) *\]")
 
-# The page's colours: blue and teal for everything; amber and red only for how unusual a change is
-BLUE, TEAL, PALE_BLUE, INK = "#1f6f9f", "#2a9d8f", "#8fb8d6", "#33475b"
-AMBER, RED = "#b7791f", "#c62828"
+# The page's colours (index.html's :root): shades of its deep teal for everything; amber and red
+# only for how unusual a change is. The page's Vega config sets the fonts.
+TEAL, SOFT_TEAL, PALE_TEAL, INK = "#0b5d5e", "#4f9a94", "#a8cfca", "#1d2826"
+AMBER, RED = "#a15c07", "#b42318"
 
 
 def trend_chart(cursor, row: dict) -> dict:
@@ -44,10 +45,10 @@ def trend_chart(cursor, row: dict) -> dict:
         "width": "container",
         "height": 180,
         "layer": [
-            {"data": {"values": [usual_range]}, "mark": {"type": "rect", "opacity": 0.15, "color": TEAL},
+            {"data": {"values": [usual_range]}, "mark": {"type": "rect", "opacity": 0.14, "color": SOFT_TEAL},
              "encoding": {"x": {"field": "start", "type": "temporal", "title": None, "axis": axis}, "x2": {"field": "end"},
                           "y": {"field": "low", "type": "quantitative"}, "y2": {"field": "high"}}},
-            {"data": {"values": months}, "mark": {"type": "line", "point": True, "color": BLUE},
+            {"data": {"values": months}, "mark": {"type": "line", "point": True, "color": TEAL},
              "encoding": {"x": x, "y": y}},
             {"data": {"values": [latest]},
              "mark": {"type": "point", "filled": True, "size": 130, "color": RED if abs(row["z"]) > RED_Z else AMBER},
@@ -81,7 +82,7 @@ def breakdown_chart(breakdown: dict) -> dict | None:
             {"mark": "bar",
              "encoding": {"y": y, "x": {"field": "share_of_change", "type": "quantitative", "title": "% of the change"},
                           "color": {"field": "dimension", "type": "nominal", "title": None,
-                                    "scale": {"range": [BLUE, TEAL, PALE_BLUE]}}}},
+                                    "scale": {"range": [TEAL, SOFT_TEAL, PALE_TEAL]}}}},
             {"mark": {"type": "tick", "color": INK, "thickness": 2},
              "encoding": {"y": y, "x": {"field": "usual_share", "type": "quantitative"}}},
         ],
