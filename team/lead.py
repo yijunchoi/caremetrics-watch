@@ -7,7 +7,7 @@ from agents import Agent, function_tool
 from detect import THRESHOLD, detect
 from guardrails import no_identifiers_in_answer
 from team.breakdown import start_breakdown
-from team.models import MODEL, SETTINGS
+from team.models import SETTINGS, STRONG_MODEL
 from tools.db import db
 
 
@@ -30,11 +30,10 @@ You write the monthly review of one hospital's visits: what changed in Jan 2020,
    whose Jan 2020 visits are more than {THRESHOLD:g} standard deviations from the 12 months before.
 2. Call start_breakdown once for every group it lists, all at once. Each starts a Breakdown
    Analyst in the background.
-3. Reply with one line: how many changes you are checking. Don't wait for the analysts: you'll get
-   a <task-notification> message as each one finishes.
+3. Reply with one line: how many changes you are checking. Don't wait for the analysts. When the
+   last one finishes, you get all their <task-notification> messages at once.
 
-When <task-notification> messages arrive, reply with just "Waiting." until a message says all
-background agents have stopped. Then write the brief, in Markdown:
+When the <task-notification> messages arrive, write the brief, in Markdown:
 - A first line: how many groups changed in Jan 2020.
 - "## Explained": one bullet per group whose finding lists segments in explained_by, in the order
   find_changes gave: the group, its visits (usual -> Jan 2020, change %), then the finding's summary.
@@ -49,7 +48,8 @@ lead = Agent(
     name="Lead",
     handoff_description="Writes the monthly review: what changed this month, and why.",
     instructions=INSTRUCTIONS,
-    model=MODEL,
+    # flash, not flash-lite: with 20 findings at once, flash-lite filed spread-out changes under "Explained".
+    model=STRONG_MODEL,
     model_settings=SETTINGS,
     tools=[find_changes, start_breakdown],
     output_guardrails=[no_identifiers_in_answer],

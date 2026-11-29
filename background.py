@@ -20,6 +20,7 @@ def notification(agent_id: str, description: str, run: asyncio.Task) -> str:
         status, summary, result = "completed", f'Agent "{description}" completed', run.result().final_output
         if isinstance(result, BaseModel):  # a structured answer: send it as JSON
             result = result.model_dump_json()
+    print(f"{agent_id}: {summary}")  # one line per sub-agent in the server log (Cloud Run's logs)
     return (
         f"<task-notification>\n<task-id>{agent_id}</task-id>\n<status>{status}</status>\n"
         f"<summary>{summary}</summary>\n<result>{result}</result>\n</task-notification>"
@@ -31,9 +32,9 @@ class BackgroundAgents:
 
     Pass this object as the run's context, and call start() from an async tool: the SDK runs a sync
     tool in a worker thread, which has no event loop to start a run on. start() returns at once.
-    finish() is an inbox loop: the main agent's turn can end while sub-agents work, and each
-    sub-agent that stops puts a <task-notification> message in the inbox, which wakes the main
-    agent for another turn.
+    The main agent's turn can end while sub-agents work. Each sub-agent that stops puts a
+    <task-notification> message in the inbox, and finish() wakes the main agent with all of them
+    once the last one is in.
     """
 
     def __init__(self, hooks: RunHooks):
@@ -59,19 +60,17 @@ class BackgroundAgents:
         )
 
     async def finish(self, result, max_turns: int = 20):
-        """Keep a run going until every sub-agent it started has reported. Returns the last turn's result.
+        """Wait for every sub-agent the run started, then give it one more turn with all their notifications.
 
-        result is the run's first turn. Each new batch of notifications wakes the agent that spoke
-        last (result.last_agent: the Lead, after the Desk hands off) for another turn.
+        result is the run's first turn. Its agent (result.last_agent: the Lead, after the Desk hands
+        off) is woken once, when the last sub-agent stops, not once per notification: an agent woken
+        early has nothing to say but "still waiting", and that must never be the answer.
+        Returns the last turn's result, or result itself if no sub-agent was started.
         """
         while self.unread:
-            # Wait for a notification, plus any others that arrived during the last turn
-            messages = [await self.inbox.get()]
-            while not self.inbox.empty():
-                messages.append(self.inbox.get_nowait())
-            self.unread -= len(messages)
-            if not self.unread:
-                messages.append("All background agents have stopped.")
+            # One notification per sub-agent still out: this waits until the last one stops.
+            messages = [await self.inbox.get() for _ in range(self.unread)]
+            self.unread = 0
             history = result.to_input_list() + [{"role": "user", "content": message} for message in messages]
             result = await Runner.run(result.last_agent, history, context=self, hooks=self.hooks, max_turns=max_turns)
         return result
