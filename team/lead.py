@@ -5,7 +5,7 @@ from functools import cache
 
 from agents import Agent, function_tool
 
-from detect import THRESHOLD, detect, same_changes
+from detect import RED_Z, THRESHOLD, detect, same_changes
 from guardrails import no_identifiers_in_answer
 from team.breakdown import start_breakdown
 from team.models import SETTINGS, STRONG_MODEL
@@ -32,6 +32,7 @@ def flagged_changes() -> list[dict]:
         {"dimension": r["dimension"], "group": r["group"], "visits_jan_2020": r["latest"],
          "usual_monthly_visits": r["mean"], "change_pct": r["change_pct"], "z": r["z"],
          "visits": f"usual {r['mean']:,.0f}/month → {r['latest']:,} in Jan 2020 ({r['change_pct']:+.1f}%)",
+         "level": "red" if abs(r["z"]) > RED_Z else "amber",
          "same_change_as": same_as(r)}
         for r in flagged
     ]

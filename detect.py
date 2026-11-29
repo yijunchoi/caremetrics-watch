@@ -20,6 +20,9 @@ DIMENSIONS = {
 }
 
 THRESHOLD = 2.0  # flag when |z| is above this
+# How unusual a flagged change is, for the page's colours: amber above THRESHOLD, red above this.
+# By size, not direction: a rise isn't always good in a hospital, and a drop isn't always bad.
+RED_Z = 3.0
 # Skip groups that average fewer visits a month. With ~30 visits a month, 15 extra visits
 # already give z = 3, and 12 months are too few to know the normal wobble of a group that small.
 MIN_MONTHLY = 50

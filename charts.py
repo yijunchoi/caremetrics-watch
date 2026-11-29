@@ -9,15 +9,15 @@ marker for two charts, as ```vega-lite code blocks that the page draws:
 import json
 import re
 
-from detect import BASELINE_MONTHS, THRESHOLD, break_down, detect, explaining_segments, monthly_visits
+from detect import BASELINE_MONTHS, RED_Z, THRESHOLD, break_down, detect, explaining_segments, monthly_visits
 from tools.db import db
 
 SCHEMA = "https://vega.github.io/schema/vega-lite/v5.json"
 MARKER = re.compile(r"\[chart: *(\w+) *\| *(.+?) *\]")
 
-# The page's colours: blue and teal for everything, green and red only for up and down
+# The page's colours: blue and teal for everything; amber and red only for how unusual a change is
 BLUE, TEAL, PALE_BLUE, INK = "#1f6f9f", "#2a9d8f", "#8fb8d6", "#33475b"
-UP, DOWN = "#2e7d32", "#c62828"
+AMBER, RED = "#b7791f", "#c62828"
 
 
 def trend_chart(cursor, row: dict) -> dict:
@@ -50,7 +50,7 @@ def trend_chart(cursor, row: dict) -> dict:
             {"data": {"values": months}, "mark": {"type": "line", "point": True, "color": BLUE},
              "encoding": {"x": x, "y": y}},
             {"data": {"values": [latest]},
-             "mark": {"type": "point", "filled": True, "size": 130, "color": UP if row["z"] > 0 else DOWN},
+             "mark": {"type": "point", "filled": True, "size": 130, "color": RED if abs(row["z"]) > RED_Z else AMBER},
              "encoding": {"x": x, "y": y}},
             {"data": {"values": [latest]}, "mark": {"type": "text", "align": "right", "dx": -10, "dy": -10, "color": INK},
              "encoding": {"x": x, "y": y, "text": {"field": "label"}}},
