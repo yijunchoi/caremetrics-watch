@@ -95,6 +95,9 @@
             .detail { margin-top: 2rem; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
                       box-shadow: var(--shadow-lift); padding: 1.5rem 1.75rem 1.75rem; scroll-margin-top: 1rem; }
             .detail-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+            .actions { display: flex; align-items: center; gap: 0.4rem; }
+            .answer-actions { margin-top: 0.6rem; }
+            button.ghost:disabled { opacity: 0.5; cursor: default; }
             .detail h3 { margin: 0.15rem 0 0; font-size: 15px; font-weight: 500; color: var(--muted); }
             .detail .headline { margin: 0.3rem 0 0.6rem; font-size: 24px; line-height: 1.3; font-weight: 600; letter-spacing: -0.015em; color: var(--teal-dark); }
             .detail .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; }
@@ -230,6 +233,8 @@
         <script src="https://cdnjs.cloudflare.com/ajax/libs/vega/5.30.0/vega.min.js"></script>
         <script src="https://cdnjs.cloudflare.com/ajax/libs/vega-lite/5.21.0/vega-lite.min.js"></script>
         <script src="https://cdnjs.cloudflare.com/ajax/libs/vega-embed/6.26.0/vega-embed.min.js"></script>
+        <!-- JSZip packs an exported brief: brief.md and its chart PNGs -->
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
         <script>
             const KINDS = { visit_type: "Visit type", insurer: "Insurer", diagnosis: "Diagnosis", age_band: "Age band" };
             const EXAMPLES = ["What changed this month?", "How many emergency visits were there in Jan 2020?",
@@ -396,7 +401,12 @@
                 const close = el("button", "close", "×");
                 close.title = "Close";
                 close.addEventListener("click", () => { detail.hidden = true; node.classList.remove("selected"); selected = null; });
-                top.append(title, close);
+                const exportButton = el("button", "ghost", "Export brief");
+                exportButton.disabled = true; // until the finding and the charts are in
+                exportButton.title = "Markdown with the charts as PNGs, in a .zip";
+                const actions = el("div", "actions");
+                actions.append(exportButton, close);
+                top.append(title, actions);
                 const facts = el("div", "facts");
                 facts.append(change(c), badge(c), visitsLine(c));
                 if (c.linked.length) facts.append(linked(c));
@@ -410,18 +420,83 @@
 
                 const query = `dimension=${encodeURIComponent(c.dimension)}&group=${encodeURIComponent(c.group)}`;
                 // The charts come from code, so they're quick: draw them without waiting for the analyst
-                fetch("/charts?" + query).then((res) => res.json()).then((specs) => {
-                    if (selected !== c) return; // another card was clicked meanwhile
-                    specs.forEach((spec) => {
+                // drawn: each chart's Vega view, once drawn, for Export brief
+                const drawn = fetch("/charts?" + query).then((res) => res.json()).then((specs) => {
+                    if (selected !== c) return []; // another card was clicked meanwhile
+                    return Promise.all(specs.map((spec) => {
                         const chart = el("div", "chart");
                         charts.append(chart);
-                        vegaEmbed(chart, spec, VEGA);
-                    });
+                        return vegaEmbed(chart, spec, VEGA);
+                    }));
                 });
                 const brief = await (await fetch("/brief?" + query)).json();
                 if (selected !== c) return;
-                finding.replaceChildren(el("div", "who", "Breakdown Analyst"), el("p", "", brief.error || brief.finding.summary));
+                const summary = brief.error || brief.finding.summary;
+                finding.replaceChildren(el("div", "who", "Breakdown Analyst"), el("p", "", summary));
                 if (brief.trace) finding.after(traceDrawer(brief.trace));
+                exportButton.disabled = false;
+                exportButton.addEventListener("click", () =>
+                    exportBrief(exportButton, `caremetrics-brief-${slug(c.label)}-jan-2020`, drawn, (images) => cardMarkdown(c, summary, images)));
+            }
+
+            // --- Export brief: a .zip of brief.md, and one PNG per chart that brief.md links to ---
+
+            const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50);
+            const chartTitle = (spec) => (typeof spec.title === "object" ? spec.title.text : spec.title) || "Chart";
+            const exportedLine = () => `_Exported from CareMetrics Watch on ${new Date().toLocaleDateString("en-US", { dateStyle: "long" })}. ` +
+                                       "Hospital visits, Feb 2018 – Jan 2020; latest month Jan 2020._";
+
+            // drawn: a promise of the brief's vegaEmbed results, in order. writeMarkdown gets one
+            // "![title](charts/1-....png)" line per chart, in the same order, and returns brief.md.
+            async function exportBrief(button, name, drawn, writeMarkdown) {
+                const label = button.textContent;
+                button.disabled = true;
+                button.textContent = "Exporting…";
+                try {
+                    const zip = new JSZip();
+                    const images = [];
+                    for (const [i, { view, spec }] of (await drawn).entries()) {
+                        const file = `charts/${i + 1}-${slug(chartTitle(spec))}.png`;
+                        const png = await view.toImageURL("png", 2); // a data: URL, at twice the size for sharp text
+                        zip.file(file, png.split(",")[1], { base64: true });
+                        images.push(`![${chartTitle(spec)}](${file})`);
+                    }
+                    zip.file("brief.md", writeMarkdown(images));
+                    const link = el("a");
+                    link.href = URL.createObjectURL(await zip.generateAsync({ type: "blob" }));
+                    link.download = name + ".zip";
+                    link.click();
+                    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+                } catch (error) {
+                    alert("The export failed: " + error.message);
+                } finally {
+                    button.disabled = false;
+                    button.textContent = label;
+                }
+            }
+
+            // A card's brief, as on the page: the cause, the numbers, the analyst's finding, the charts
+            function cardMarkdown(c, summary, images) {
+                const lines = [
+                    `# ${c.label} (${KINDS[c.dimension].toLowerCase()})`, "",
+                    `**${cause(c)}**`, "",
+                    `- Change: ${c.z > 0 ? "▲" : "▼"} ${c.change_pct > 0 ? "+" : ""}${c.change_pct.toFixed(1)}%, ` +
+                        `usual ${number(c.usual_monthly_visits)}/month → ${number(c.visits_jan_2020)} in Jan 2020`,
+                    `- How unusual: ${c.level === "red" ? "very unusual" : "unusual"}, ` +
+                        `${Math.abs(c.z).toFixed(1)} SD ${c.z > 0 ? "above" : "below"} the usual month`,
+                ];
+                if (c.linked.length) lines.push(`- Linked: ${c.linked.join(", ")}`);
+                lines.push("", "## Finding", "", summary, "", "## Charts", "");
+                images.forEach((image) => lines.push(image, ""));
+                lines.push("---", "", exportedLine(), "");
+                return lines.join("\n");
+            }
+
+            // A chat brief: its own Markdown, with each chart block swapped for its PNG
+            function answerMarkdown(question, markdown, images) {
+                let i = 0;
+                const body = markdown.replace(/```vega-lite\n[\s\S]*?\n```/g, () => images[i++] || "");
+                return `# ${question}\n\n${body.replace(/\n{3,}/g, "\n\n").trim()}\n\n---\n\n${exportedLine()}\n`;
             }
 
             // --- The chat ---
@@ -453,14 +528,23 @@
             }
 
             // An agent's answer, rendered as Markdown. Each ```vega-lite block in it becomes a chart.
-            function addAnswer(markdown) {
+            // An answer with charts (the monthly review) gets an Export brief button.
+            function addAnswer(markdown, question) {
                 const div = add("answer", "");
                 div.innerHTML = DOMPurify.sanitize(marked.parse(markdown));
-                div.querySelectorAll("code.language-vega-lite").forEach((code) => {
+                const embeds = [...div.querySelectorAll("code.language-vega-lite")].map((code) => {
                     const chart = el("div", "chart");
                     code.parentElement.replaceWith(chart); // replace the whole <pre>
-                    vegaEmbed(chart, JSON.parse(code.textContent), VEGA);
+                    return vegaEmbed(chart, JSON.parse(code.textContent), VEGA);
                 });
+                if (!embeds.length) return;
+                const button = el("button", "ghost", "Export brief");
+                button.title = "Markdown with the charts as PNGs, in a .zip";
+                button.addEventListener("click", () =>
+                    exportBrief(button, "caremetrics-brief-" + slug(question), Promise.all(embeds), (images) => answerMarkdown(question, markdown, images)));
+                const actions = el("div", "answer-actions");
+                actions.append(button);
+                div.append(actions);
             }
 
             // --- "How this was found": the server's trace (app.RecordToolCalls), folded ---
@@ -586,7 +670,7 @@
                     });
                     const data = await res.json();
                     stopWaiting();
-                    addAnswer(data.response);
+                    addAnswer(data.response, message);
                     if (data.trace.length) messages.append(traceDrawer(data.trace));
                 } catch (error) {
                     stopWaiting();
