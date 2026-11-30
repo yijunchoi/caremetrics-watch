@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 import uuid
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from guardrails import find_identifiers
 from team import breakdown
 from team.desk import desk
 from team.lead import flagged_changes
+from tools.db import SQL_RUN
 from tools.entities import expand, find
 
 load_dotenv()
@@ -25,22 +27,52 @@ set_tracing_disabled(True)
 
 
 class RecordToolCalls(RunHooks):
-    """Records each tool call and handoff for the page to show. Make a new one per request."""
+    """Records what the agents did, for the page. Make a new one per request.
+
+    tool_calls: every tool call and handoff, in order (the evals check these).
+    trace: one step per agent run, in order, for "How this was found": the agent, how long it
+    took, and its tool calls with the SQL they ran (tools.db.SQL_RUN) and how long each took.
+    A step starts when the SDK starts the agent, and ends when it answers or hands off. The Lead
+    has two steps: one to start the analysts, and one, after they finish, to write the brief.
+    """
 
     def __init__(self):
         self.tool_calls = []
+        self.trace = []
+        self.started = {}  # when each running agent or tool call started, by agent name or tool_call_id
 
-    async def on_tool_end(self, context, agent, tool, result):
-        # agent.name tells the page which agent made the call.
-        self.tool_calls += [{
-            "name": tool.name,
-            "args": json.loads(context.tool_arguments),
-            "result": str(result),
-            "agent": agent.name,
-        }]
+    def step(self, agent_name: str) -> dict:
+        """The agent's latest step."""
+        return next(step for step in reversed(self.trace) if step["agent"] == agent_name)
+
+    def end_step(self, agent) -> None:
+        if agent.name in self.started:
+            self.step(agent.name)["seconds"] = round(time.monotonic() - self.started.pop(agent.name), 1)
+
+    async def on_agent_start(self, context, agent):
+        self.trace.append({"agent": agent.name, "seconds": None, "tool_calls": []})
+        self.started[agent.name] = time.monotonic()
+
+    async def on_agent_end(self, context, agent, output):
+        self.end_step(agent)
 
     async def on_handoff(self, context, from_agent, to_agent):
         self.tool_calls += [{"name": "handoff", "args": {"to": to_agent.name}, "result": "", "agent": from_agent.name}]
+        self.step(from_agent.name)["tool_calls"].append({"name": "handoff", "args": {"to": to_agent.name}, "result": "", "sql": [], "seconds": 0})
+        self.end_step(from_agent)
+
+    async def on_tool_start(self, context, agent, tool):
+        self.started[context.tool_call_id] = time.monotonic()
+
+    async def on_tool_end(self, context, agent, tool, result):
+        # agent.name tells the page which agent made the call.
+        call = {"name": tool.name, "args": json.loads(context.tool_arguments), "result": str(result), "agent": agent.name}
+        self.tool_calls += [call]
+        self.step(agent.name)["tool_calls"].append({
+            **call,
+            "sql": SQL_RUN.pop(context.tool_call_id, []),  # [] for a tool that runs no SQL
+            "seconds": round(time.monotonic() - self.started.pop(context.tool_call_id, time.monotonic()), 2),
+        })
 
 
 SESSIONS_DB = "conversations.db"
@@ -59,6 +91,7 @@ class ChatResponse(BaseModel):
     response: str
     session_id: str
     tool_calls: list[dict]
+    trace: list[dict] = []  # for "How this was found": RecordToolCalls.trace
 
 
 @app.get("/")
@@ -77,8 +110,9 @@ async def chat(request: ChatRequest):
     # Named entity matching runs before the agents, like retrieval in RAG. Record it like a tool call.
     matches = find(request.message)
     if matches:
-        hooks.tool_calls += [{"name": "match_entities", "args": {"question": request.message},
-                              "result": "\n".join(matches), "agent": "app"}]
+        call = {"name": "match_entities", "args": {"question": request.message}, "result": "\n".join(matches), "agent": "app"}
+        hooks.tool_calls += [call]
+        hooks.trace += [{"agent": "Entity matching", "seconds": None, "tool_calls": [{**call, "sql": [], "seconds": None}]}]
 
     # The run's context: the Lead starts Breakdown Analysts through it.
     background = BackgroundAgents(hooks)
@@ -105,7 +139,7 @@ async def chat(request: ChatRequest):
         background.cancel()  # stop any analyst still working after an error: they cost tokens
         RUNNING.pop(session_id, None)
 
-    return ChatResponse(response=response, session_id=session_id, tool_calls=tool_calls)
+    return ChatResponse(response=response, session_id=session_id, tool_calls=tool_calls, trace=hooks.trace)
 
 
 @app.get("/progress")
@@ -134,6 +168,13 @@ def charts(dimension: str, group: str):
 BRIEFS: dict[tuple[str, str], asyncio.Task] = {}
 
 
+async def run_brief(dimension: str, group: str):
+    """One Breakdown Analyst on one group. Returns its finding, and its trace for "How this was found"."""
+    hooks = RecordToolCalls()
+    result = await Runner.run(breakdown.breakdown_analyst, breakdown.task(dimension, group), hooks=hooks, max_turns=10)
+    return result.final_output, hooks.trace
+
+
 @app.get("/brief")
 async def brief(dimension: str, group: str):
     """One card's brief: a Breakdown Analyst's finding on that group, and the group's charts."""
@@ -142,15 +183,15 @@ async def brief(dimension: str, group: str):
         raise HTTPException(404, f"{dimension} / {group} isn't a flagged group")
     key = (dimension, group)
     if key not in BRIEFS:
-        BRIEFS[key] = asyncio.create_task(Runner.run(breakdown.breakdown_analyst, breakdown.task(dimension, group), max_turns=10))
+        BRIEFS[key] = asyncio.create_task(run_brief(dimension, group))
     try:
-        finding = (await BRIEFS[key]).final_output
+        finding, trace = await BRIEFS[key]
     except Exception as e:
         BRIEFS.pop(key, None)  # don't keep a failure: the next click tries again
         return {"error": f"The analysis failed: {type(e).__name__}: {str(e)[:300]}", "charts": charts}
     if find_identifiers(finding.summary):  # the same check as on every chat answer
         return {"error": "The analysis included patient-identifying details, so it isn't shown.", "charts": charts}
-    return {"finding": finding.model_dump(), "charts": charts}
+    return {"finding": finding.model_dump(), "charts": charts, "trace": trace}
 
 
 @app.post("/clear")

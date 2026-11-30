@@ -30,9 +30,9 @@ BASELINE_MONTHS = 12
 SMALLEST_GROUP = 11  # the same as guardrails.SMALLEST_GROUP: never show fewer patients than this
 
 
-def monthly_z_scores(db, dimension: str) -> list[dict]:
-    """One row per group in this dimension: latest month vs the 12 months before it."""
-    rows = db.execute(f"""
+def z_score_sql(dimension: str) -> str:
+    """The query behind monthly_z_scores: each group's latest month, and the mean and SD of the 12 before."""
+    return f"""
         WITH visits AS (
             SELECT date_trunc('month', START) AS month, {DIMENSIONS[dimension]} AS grp
             FROM encounters
@@ -56,7 +56,12 @@ def monthly_z_scores(db, dimension: str) -> list[dict]:
         FROM counts c, latest l
         WHERE c.month >= l.month - INTERVAL {BASELINE_MONTHS} MONTH
         GROUP BY c.grp
-    """).fetchall()
+    """
+
+
+def monthly_z_scores(db, dimension: str) -> list[dict]:
+    """One row per group in this dimension: latest month vs the 12 months before it."""
+    rows = db.execute(z_score_sql(dimension)).fetchall()
 
     results = []
     for group, latest, mean, sd in rows:

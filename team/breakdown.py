@@ -3,17 +3,18 @@
 import json
 
 from agents import Agent, RunContextWrapper, function_tool
+from agents.tool_context import ToolContext
 from pydantic import BaseModel
 
 from background import BackgroundAgents
 from detect import break_down
 from guardrails import no_small_groups
 from team.models import SETTINGS, STRONG_MODEL
-from tools.db import db
+from tools.db import SQL_RUN, RecordingCursor, db
 
 
 @function_tool(name_override="break_down", tool_output_guardrails=[no_small_groups])
-def break_down_tool(dimension: str, group: str) -> str:
+def break_down_tool(ctx: ToolContext, dimension: str, group: str) -> str:
     """Split one group's Jan 2020 change by each other dimension. Segments under 11 patients are left out.
 
     Args:
@@ -22,10 +23,13 @@ def break_down_tool(dimension: str, group: str) -> str:
     """
     # Each call gets its own cursor: DuckDB connections aren't thread-safe.
     with db.cursor() as cursor:
+        cursor = RecordingCursor(cursor)  # keeps the SQL break_down runs, for the page
         try:
             result = break_down(cursor, dimension, group)
         except (KeyError, ZeroDivisionError) as e:
             return json.dumps({"error": f"Can't break down {dimension} / {group}: {e!r}"})
+        finally:
+            SQL_RUN[ctx.tool_call_id] = cursor.queries
     # One table, in the columns-and-rows shape run_sql returns, so no_small_groups can check it.
     segments = [{"dimension": other, **s} for other, ss in result.pop("breakdowns").items() for s in ss]
     columns = list(segments[0]) if segments else []

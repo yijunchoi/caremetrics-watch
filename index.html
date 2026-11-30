@@ -129,9 +129,31 @@
             .progress { font-size: 12px; color: var(--muted); margin-top: 0.6rem; }
             .bar { height: 4px; background: var(--teal-tint); border-radius: 999px; overflow: hidden; margin-top: 0.3rem; }
             .bar div { height: 100%; width: 0; background: var(--teal); transition: width 0.4s; }
-            details { margin: 0.2rem 0; font-size: 12px; color: var(--muted); }
             summary { cursor: pointer; }
-            pre { white-space: pre-wrap; font: 12px/1.5 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem; max-height: 260px; overflow: auto; }
+            pre { white-space: pre-wrap; font: 12px/1.5 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem; max-height: 260px; overflow: auto; margin: 0.2rem 0 0.5rem; }
+
+            /* "How this was found": a drawer of agent steps, each with its tool calls, SQL and rows */
+            .trace { margin: 1rem 0 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); font-size: 13px; }
+            .trace > summary { padding: 0.6rem 0.9rem; color: var(--muted); }
+            .trace > summary strong { color: var(--teal); font-weight: 600; }
+            .trace[open] > summary { border-bottom: 1px solid var(--line); }
+            .step { border-bottom: 1px solid var(--line); }
+            .step:last-child { border-bottom: none; }
+            .step > summary { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.5rem 0.9rem; }
+            .step > summary:hover { background: #fbfaf7; }
+            .step .agent { font-weight: 600; }
+            .step .role { color: var(--muted); flex: 1; min-width: 0; }
+            .time { color: var(--muted); font-size: 12px; white-space: nowrap; }
+            .call { margin: 0 0.9rem 0.75rem 1.9rem; padding-top: 0.5rem; border-top: 1px dashed var(--line); }
+            .call-head { display: flex; gap: 0.5rem; align-items: baseline; }
+            .call-head code { font-family: var(--mono); font-size: 12px; color: var(--teal-dark); background: var(--teal-tint); border-radius: 4px; padding: 0 0.35rem; }
+            .call-head .args { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+            .trace .label { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-top: 0.5rem; }
+            .rows .scroll { overflow-x: auto; margin-top: 0.2rem; border: 1px solid var(--line); border-radius: 8px; }
+            .rows table { border-collapse: collapse; font-size: 12px; white-space: nowrap; }
+            .rows th, .rows td { padding: 0.25rem 0.6rem; text-align: left; border-bottom: 1px solid var(--line); }
+            .rows th { font-weight: 500; color: var(--muted); background: var(--bg); }
+            .rows tr:last-child td { border-bottom: none; }
             form { display: flex; gap: 0.5rem; padding: 0.85rem 1.1rem; border-top: 1px solid var(--line); }
             input { flex: 1; min-width: 0; padding: 0.55rem 0.75rem; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: var(--bg); }
             input:focus { outline: 2px solid var(--teal-tint); border-color: var(--teal-soft); }
@@ -311,7 +333,7 @@
                     tile("Flagged", changes.length, "more than 2 SD from usual"),
                     tile("Explained", explained.length, "one segment holds most of it"),
                     tile("Spread", spread.length, "no single cause"),
-                    tile("Biggest move", Math.abs(biggest.z).toFixed(1) + " SD",
+                    tile("Biggest move", (biggest.change_pct > 0 ? "+" : "") + biggest.change_pct.toFixed(1) + "%",
                          `${Math.abs(biggest.z).toFixed(1)} SD ${biggest.z > 0 ? "above" : "below"} usual · ${biggest.label}`),
                 );
                 explained.forEach((c) => document.getElementById("explained").append(card(c)));
@@ -391,6 +413,7 @@
                 const brief = await (await fetch("/brief?" + query)).json();
                 if (selected !== c) return;
                 finding.replaceChildren(el("div", "who", "Breakdown Analyst"), el("p", "", brief.error || brief.finding.summary));
+                if (brief.trace) finding.after(traceDrawer(brief.trace));
             }
 
             // --- The chat ---
@@ -432,12 +455,83 @@
                 });
             }
 
-            // One folded line per tool call: who called what, with the arguments and result inside.
-            function addToolCall(call) {
-                const details = el("details");
-                const pre = el("pre", "", JSON.stringify(call.args, null, 2) + "\n\n" + call.result);
-                details.append(el("summary", "", call.agent + " → " + call.name), pre);
-                messages.appendChild(details);
+            // --- "How this was found": the server's trace (app.RecordToolCalls), folded ---
+
+            const ROLES = { "Entity matching": "code, before any agent: matches the names in the question",
+                            Desk: "routes the question", Analyst: "answers with SQL" };
+            function role(step, i, trace) {
+                if (step.agent.startsWith("Breakdown Analyst")) return "explains one change";
+                if (step.agent === "Lead") {
+                    // The Lead runs twice: first to start the analysts, then, once they finish, to write the brief
+                    return trace.slice(0, i).some((s) => s.agent === "Lead") ? "writes the brief from the findings" : "finds the changes, starts the analysts";
+                }
+                return ROLES[step.agent] || "";
+            }
+
+            // A tool's result as a table, if it has rows: run_sql and break_down give {columns, rows};
+            // find_changes gives a list of objects. null for anything else.
+            const MAX_ROWS = 10;
+            function rowsTable(result) {
+                let data;
+                try { data = JSON.parse(result); } catch { return null; }
+                let columns, rows;
+                if (Array.isArray(data) && data.length && typeof data[0] === "object") {
+                    columns = Object.keys(data[0]);
+                    rows = data.map((item) => columns.map((column) => item[column]));
+                } else if (data && Array.isArray(data.columns) && Array.isArray(data.rows)) {
+                    ({ columns, rows } = data);
+                } else return null;
+                const box = el("div", "rows");
+                box.append(el("div", "label", `Rows: ${rows.length}` + (rows.length > MAX_ROWS ? `, first ${MAX_ROWS} shown` : "")));
+                const table = el("table");
+                const head = el("tr");
+                columns.forEach((column) => head.append(el("th", "", column)));
+                table.append(head);
+                rows.slice(0, MAX_ROWS).forEach((row) => {
+                    const tr = el("tr");
+                    row.forEach((value) => tr.append(el("td", "num", typeof value === "object" && value !== null ? JSON.stringify(value) : String(value))));
+                    table.append(tr);
+                });
+                const scroll = el("div", "scroll");
+                scroll.append(table);
+                box.append(scroll);
+                return box;
+            }
+
+            function toolCall(call) {
+                const div = el("div", "call");
+                const head = el("div", "call-head");
+                const args = call.name === "handoff" ? "→ " + call.args.to : JSON.stringify(call.args);
+                head.append(el("code", "", call.name), el("span", "args", args.length > 140 ? args.slice(0, 140) + "…" : args),
+                            el("span", "time num", call.seconds ? `${call.seconds} s` : ""));
+                div.append(head);
+                call.sql.forEach((query) => { div.append(el("div", "label", "SQL"), el("pre", "", query)); });
+                if (call.name !== "handoff") {
+                    const table = rowsTable(call.result);
+                    if (table) div.append(table);
+                    else div.append(el("div", "label", "Result"), el("pre", "", call.result.length > 1500 ? call.result.slice(0, 1500) + "…" : call.result));
+                }
+                return div;
+            }
+
+            function traceDrawer(trace) {
+                const drawer = el("details", "trace"); // collapsed until clicked
+                const runs = trace.filter((step) => step.agent !== "Entity matching").length;
+                const calls = trace.reduce((n, step) => n + step.tool_calls.filter((c) => c.name !== "handoff").length, 0);
+                const summary = el("summary");
+                summary.append(el("strong", "", "How this was found"), el("span", "", ` · ${runs} agent run${runs === 1 ? "" : "s"}, ${calls} tool call${calls === 1 ? "" : "s"}`));
+                drawer.append(summary);
+                trace.forEach((step, i) => {
+                    const box = el("details", "step");
+                    const head = el("summary");
+                    head.append(el("span", "agent", step.agent), el("span", "role", role(step, i, trace)),
+                                el("span", "time num", step.seconds == null ? "" : `${step.seconds} s`));
+                    box.append(head);
+                    step.tool_calls.forEach((call) => box.append(toolCall(call)));
+                    if (!step.tool_calls.length) box.append(el("div", "label", "No tool calls: it answered from what it had."));
+                    drawer.append(box);
+                });
+                return drawer;
             }
 
             // While the agents work: grey bars, and a progress line from /progress once analysts start
@@ -476,8 +570,8 @@
                     });
                     const data = await res.json();
                     stopWaiting();
-                    data.tool_calls.forEach(addToolCall);
                     addAnswer(data.response);
+                    if (data.trace.length) messages.append(traceDrawer(data.trace));
                 } catch (error) {
                     stopWaiting();
                     add("answer", "The request failed: " + error.message);

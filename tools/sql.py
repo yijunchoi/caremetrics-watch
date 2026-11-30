@@ -4,9 +4,10 @@ import json
 
 import duckdb
 from agents import function_tool
+from agents.tool_context import ToolContext
 
 from guardrails import no_identifiers_in_query, no_identifiers_in_result, no_small_groups, select_only
-from tools.db import db
+from tools.db import SQL_RUN, db
 
 MAX_ROWS = 100
 
@@ -17,12 +18,13 @@ MAX_ROWS = 100
     tool_input_guardrails=[select_only, no_identifiers_in_query],
     tool_output_guardrails=[no_identifiers_in_result, no_small_groups],
 )
-def run_sql(query: str) -> str:
+def run_sql(ctx: ToolContext, query: str) -> str:
     """Run a DuckDB SQL query against the hospital database and return the results.
 
     Args:
         query: A DuckDB SQL query.
     """
+    SQL_RUN[ctx.tool_call_id] = [query]  # for the page's "How this was found"
     # The SDK runs tools in threads. Each call gets its own cursor: DuckDB connections aren't thread-safe.
     with db.cursor() as cursor:
         try:

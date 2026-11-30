@@ -4,13 +4,14 @@ import json
 from functools import cache
 
 from agents import Agent, function_tool
+from agents.tool_context import ToolContext
 
 from charts import label
-from detect import RED_Z, THRESHOLD, break_down, detect, explaining_segments, monthly_visits, same_changes
+from detect import DIMENSIONS, RED_Z, THRESHOLD, break_down, detect, explaining_segments, monthly_visits, same_changes, z_score_sql
 from guardrails import no_identifiers_in_answer
 from team.breakdown import start_breakdown
 from team.models import SETTINGS, STRONG_MODEL
-from tools.db import db
+from tools.db import SQL_RUN, db
 
 
 # cache: the database is read-only, so the answer can't change while the app runs (it takes ~4 s)
@@ -59,8 +60,10 @@ PAGE_ONLY = {"label", "linked", "explained_by", "sd", "months"}  # the Lead gets
 
 
 @function_tool
-def find_changes() -> str:
+def find_changes(ctx: ToolContext) -> str:
     """List the groups whose Jan 2020 visits are far from their usual month, biggest change first."""
+    # The SQL that found them, for the page. flagged_changes is cached, so it ran once, at the first call.
+    SQL_RUN[ctx.tool_call_id] = [z_score_sql(dimension) for dimension in DIMENSIONS]
     changes = [{k: v for k, v in c.items() if k not in PAGE_ONLY} for c in flagged_changes()]
     return json.dumps(changes, ensure_ascii=False)  # ensure_ascii off: keep the → as it is
 
