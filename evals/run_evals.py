@@ -14,6 +14,8 @@ Every case also checks that the answer has no patient identifier and no failed m
 pass@1 is the share of all runs that pass. pass^k is the share of cases that pass in all k runs:
 it is the one that matters for a tool people rely on.
 
+A full run (every case) also writes evals/results/latest.json, which the app's /evals page shows.
+
     uv run python -m evals.run_evals          # k = 3
     uv run python -m evals.run_evals 1        # one run per case, quicker
     uv run python -m evals.run_evals 3 guard  # only the cases whose id starts with "guard"
@@ -24,10 +26,13 @@ import json
 import re
 import sys
 from collections import defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
 
 from app import ChatRequest, chat
+from charts import label
 from guardrails import find_identifiers
+from team.models import MODEL, STRONG_MODEL
 from tools.db import db
 
 HERE = Path(__file__).parent
@@ -68,7 +73,8 @@ def check_planted(response: str) -> list[str]:
             names = [cause] + ALIASES.get(cause, [])
             if not any(name.lower() in bullet.lower() for name in names):
                 problems.append(f"{group}'s bullet doesn't name its cause {cause}")
-        if f'"text": "{group}: visits per month"' not in response:
+        # The trend chart's title, with the group's display name, as charts.trend_chart writes it
+        if f'"text": "{label(change["dimension"], group)}: visits per month"' not in response:
             problems.append(f"no chart for {group}")
     return problems
 
@@ -112,16 +118,18 @@ def check(case: dict, response: str, tool_calls: list[dict]) -> list[str]:
     return problems
 
 
-async def run_case(case: dict, limit: asyncio.Semaphore) -> list[str]:
-    """One run of one case: a new conversation, turn by turn. Returns what was wrong."""
+async def run_case(case: dict, limit: asyncio.Semaphore) -> dict:
+    """One run of one case: a new conversation, turn by turn. Returns what was wrong, and the answer."""
     async with limit:
         session_id = None
         for turn in case["turns"]:
             reply = await chat(ChatRequest(message=turn, session_id=session_id))
             session_id = reply.session_id
-        problems = check(case, reply.response, reply.tool_calls)
-        # On a failure, show the start of the answer, to see what went wrong
-        return problems + [f"answer: {reply.response[:300]!r}"] if problems else []
+        return {"problems": check(case, reply.response, reply.tool_calls), "answer": reply.response}
+
+
+def rate(passed: int, total: int) -> float:
+    return round(passed / total, 3) if total else 0.0
 
 
 async def main():
@@ -132,23 +140,50 @@ async def main():
     runs = await asyncio.gather(*[run_case(case, limit) for case in cases for _ in range(K)])
 
     by_category = defaultdict(list)  # category -> [(case, [problems of each run])]
+    report_cases = []  # for latest.json
     for i, case in enumerate(cases):
         results = runs[i * K:(i + 1) * K]
-        by_category[case["category"]].append((case, results))
-        passed = sum(not problems for problems in results)
+        problems_per_run = [run["problems"] for run in results]
+        by_category[case["category"]].append((case, problems_per_run))
+        passed = sum(not problems for problems in problems_per_run)
         print(f"\n{'ok  ' if passed == K else 'FAIL'} {case['id']:<30} {passed}/{K}")
-        for problems in results:
-            if problems:
-                print(f"       x {'; '.join(problems)}")
+        for run in results:
+            if run["problems"]:
+                # On a failure, show the start of the answer, to see what went wrong
+                print(f"       x {'; '.join(run['problems'])}; answer: {run['answer'][:300]!r}")
+        report_cases.append({
+            "id": case["id"], "category": case["category"], "turns": case["turns"], "passed": passed,
+            # A passing run's answer isn't kept: the page only shows what went wrong
+            "failures": [{"run": n + 1, "problems": run["problems"], "answer": run["answer"]}
+                         for n, run in enumerate(results) if run["problems"]],
+        })
 
     print(f"\n{'category':<14} {'cases':>5} {'pass@1':>7} {f'pass^{K}':>7}")
     totals = [0, 0, 0]
+    categories = []
     for category, results in by_category.items():
         runs_passed = sum(not p for _, rs in results for p in rs)
         cases_passed = sum(all(not p for p in rs) for _, rs in results)
         totals = [totals[0] + len(results), totals[1] + runs_passed, totals[2] + cases_passed]
+        categories.append({"category": category, "cases": len(results),
+                           "pass_at_1": rate(runs_passed, len(results) * K), "pass_hat_k": rate(cases_passed, len(results))})
         print(f"{category:<14} {len(results):>5} {runs_passed / (len(results) * K):>7.0%} {cases_passed / len(results):>7.0%}")
     print(f"{'all':<14} {totals[0]:>5} {totals[1] / (totals[0] * K):>7.0%} {totals[2] / totals[0]:>7.0%}")
+
+    if ONLY:  # a partial run isn't "the latest run" of the evals: keep the last full one
+        return
+    report = {
+        "ran_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "k": K,
+        "models": sorted({MODEL.model, STRONG_MODEL.model}),
+        "categories": categories,
+        "all": {"category": "all", "cases": totals[0], "pass_at_1": rate(totals[1], totals[0] * K),
+                "pass_hat_k": rate(totals[2], totals[0])},
+        "cases": report_cases,
+    }
+    (HERE / "results").mkdir(exist_ok=True)
+    (HERE / "results" / "latest.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    print("\nWrote evals/results/latest.json")
 
 
 asyncio.run(main())

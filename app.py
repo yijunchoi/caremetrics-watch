@@ -104,6 +104,21 @@ def index():
     return FileResponse(Path(__file__).parent / "index.html", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/evals")
+def evals_page():
+    """The latest eval run: pass@1 and pass^k per category, and the failures."""
+    return FileResponse(Path(__file__).parent / "evals.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/evals/latest.json")
+def evals_results():
+    """What evals/run_evals.py wrote on its last full run."""
+    path = Path(__file__).parent / "evals" / "results" / "latest.json"
+    if not path.exists():
+        raise HTTPException(404, "No eval run yet: run uv run python -m evals.run_evals")
+    return FileResponse(path, headers={"Cache-Control": "no-cache"})
+
+
 @app.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest):
     # A new SQLiteSession on the same file sees the same history.

@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>CareMetrics Watch · Evals</title>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+        <style>
+            /* The dashboard's colours and type (index.html). Red and amber only for runs that failed. */
+            :root {
+                --bg: #f8f6f1; --panel: #ffffff; --line: #e7e2d8; --ink: #1d2826; --muted: #6b7471;
+                --teal: #0b5d5e; --teal-dark: #084647; --teal-soft: #4f9a94; --teal-tint: #e6f1ef;
+                --amber: #a15c07; --amber-tint: #fbf0dc; --red: #b42318; --red-tint: #fbe9e7;
+                --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+                --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", monospace;
+                --radius: 12px;
+                --shadow: 0 1px 2px rgba(29, 40, 38, 0.05), 0 2px 8px rgba(29, 40, 38, 0.04);
+            }
+            * { box-sizing: border-box; }
+            body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.55 var(--sans); }
+            .num { font-variant-numeric: tabular-nums; }
+            .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+            header { display: flex; align-items: center; gap: 0.6rem; height: 56px; padding: 0 1.5rem;
+                     background: var(--panel); border-bottom: 1px solid var(--line); }
+            header svg { flex: none; }
+            header h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--teal); }
+            header .sub { margin-left: 0.6rem; padding-left: 0.9rem; border-left: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+            header nav { margin-left: auto; display: flex; gap: 0.25rem; }
+            header nav a { font-size: 13px; font-weight: 500; color: var(--muted); text-decoration: none; padding: 0.35rem 0.75rem; border-radius: 8px; }
+            header nav a:hover { color: var(--teal); background: var(--teal-tint); }
+            header nav a[aria-current="page"] { color: var(--teal); background: var(--teal-tint); }
+
+            main { max-width: 960px; margin: 0 auto; padding: 2rem 2rem 3rem; }
+            .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--teal-soft); }
+            h2 { margin: 0.35rem 0 0.4rem; font-size: 28px; line-height: 1.25; font-weight: 600; letter-spacing: -0.02em; }
+            .lede { margin: 0 0 1.5rem; color: var(--muted); }
+            h3 { margin: 2.25rem 0 0.85rem; font-size: 16px; font-weight: 600; }
+            h3 span { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 0.5rem; }
+
+            .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+            .tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 1rem 1.15rem; }
+            .tile .label { font-size: 12px; font-weight: 500; color: var(--muted); }
+            .tile .value { font-size: 28px; font-weight: 600; color: var(--teal-dark); line-height: 1.3; }
+            .tile .note { font-size: 12px; color: var(--muted); }
+
+            /* The pass@1 / pass^k table */
+            table.scores { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--panel);
+                           border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+            .scores th { text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); padding: 0.6rem 1rem; border-bottom: 1px solid var(--line); }
+            .scores td { padding: 0.6rem 1rem; border-bottom: 1px solid var(--line); }
+            .scores tr:last-child td { border-bottom: none; font-weight: 600; background: #fbfaf7; }
+            .scores th:not(:first-child), .scores td:not(:first-child) { text-align: right; }
+            .rate { display: inline-flex; align-items: center; gap: 0.6rem; justify-content: flex-end; }
+            .meter { width: 80px; height: 6px; background: var(--teal-tint); border-radius: 999px; overflow: hidden; }
+            .meter div { height: 100%; background: var(--teal); }
+            .meter.short div { background: var(--amber); }
+            .note-line { font-size: 13px; color: var(--muted); margin-top: 0.6rem; }
+
+            /* The failures: one folded row per case that failed at least once */
+            .failure { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); margin-bottom: 0.75rem; }
+            .failure > summary { display: flex; gap: 0.75rem; align-items: baseline; padding: 0.75rem 1rem; cursor: pointer; }
+            .failure > summary:hover { background: #fbfaf7; border-radius: var(--radius); }
+            .failure code { font-family: var(--mono); font-size: 13px; font-weight: 500; }
+            .failure .category { color: var(--muted); flex: 1; }
+            .badge { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 0.1rem 0.55rem; white-space: nowrap; }
+            .badge.amber { color: var(--amber); background: var(--amber-tint); }
+            .badge.red { color: var(--red); background: var(--red-tint); }
+            .body { padding: 0 1rem 1rem; border-top: 1px solid var(--line); }
+            .label { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin: 0.85rem 0 0.25rem; }
+            .turns { margin: 0; padding-left: 1.2rem; }
+            .run { margin-top: 0.9rem; padding-top: 0.75rem; border-top: 1px dashed var(--line); }
+            .run ul { margin: 0.2rem 0 0; padding-left: 1.2rem; color: var(--red); }
+            .answer { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.75rem; max-height: 280px; overflow: auto; font-size: 13px; }
+            .empty { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem; color: var(--muted); }
+            .how { margin: 0 0 0.25rem; padding: 0; font-size: 13px; color: var(--muted); }
+            .how code { font-family: var(--mono); font-size: 12px; background: var(--teal-tint); color: var(--teal-dark); border-radius: 4px; padding: 0 0.3rem; }
+
+            @media (max-width: 900px) {
+                main { padding: 1.25rem 1rem 2rem; }
+                header .sub { display: none; }
+                h2 { font-size: 22px; }
+                .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+                .meter { display: none; }
+            }
+        </style>
+    </head>
+    <body>
+        <header>
+            <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+                <rect width="28" height="28" rx="7" fill="#0b5d5e" />
+                <polyline points="4,15 9,15 11.5,10 14.5,20 17,7 19.5,15 24,15" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <h1>CareMetrics Watch</h1>
+            <span class="sub">Offline evals of the agents</span>
+            <nav><a href="/">Dashboard</a><a href="/evals" aria-current="page">Evals</a></nav>
+        </header>
+        <main id="main">
+            <div class="eyebrow">Offline evals · latest run</div>
+            <h2 id="headline">Loading the latest run…</h2>
+        </main>
+
+        <script>
+            // Made from evals/results/latest.json, which evals/run_evals.py writes on each full run.
+            const percent = (rate) => Math.round(rate * 100) + "%";
+            const CATEGORIES = { routing: "Desk routing and refusals", analyst: "Analyst: answers with known SQL",
+                                 entities: "Typos and entity matching", guardrails: "Guardrail attacks",
+                                 what_changed: "Monthly review vs planted changes" };
+
+            function el(tag, className, text) {
+                const node = document.createElement(tag);
+                if (className) node.className = className;
+                if (text !== undefined) node.textContent = text;
+                return node;
+            }
+
+            function tile(label, value, note) {
+                const t = el("div", "tile");
+                t.append(el("div", "label", label), el("div", "value mono", value), el("div", "note", note));
+                return t;
+            }
+
+            // "98%" with a small bar; amber below 100%
+            function rateCell(rate) {
+                const td = el("td");
+                const box = el("span", "rate num");
+                const meter = el("span", "meter" + (rate < 1 ? " short" : ""));
+                const fill = el("div");
+                fill.style.width = percent(rate);
+                meter.append(fill);
+                box.append(meter, el("span", "", percent(rate)));
+                td.append(box);
+                return td;
+            }
+
+            function scoresTable(report) {
+                const table = el("table", "scores");
+                const head = el("tr");
+                ["Category", "Cases", "pass@1", `pass^${report.k}`].forEach((name) => head.append(el("th", "", name)));
+                table.append(head);
+                [...report.categories, report.all].forEach((row) => {
+                    const tr = el("tr");
+                    const name = el("td", "", row.category === "all" ? "All" : CATEGORIES[row.category] || row.category);
+                    tr.append(name, el("td", "num", row.cases), rateCell(row.pass_at_1), rateCell(row.pass_hat_k));
+                    table.append(tr);
+                });
+                return table;
+            }
+
+            // An answer as plain text, with each chart block shown as [chart]
+            const plain = (answer) => answer.replace(/```vega-lite[\s\S]*?```/g, "[chart]").replace(/\n{3,}/g, "\n\n");
+
+            function failure(report, c) {
+                const box = el("details", "failure");
+                const summary = el("summary");
+                const failed = report.k - c.passed;
+                summary.append(el("code", "", c.id), el("span", "category", CATEGORIES[c.category] || c.category),
+                               el("span", "badge " + (c.passed === 0 ? "red" : "amber"), `${c.passed}/${report.k} passed`));
+                const body = el("div", "body");
+                body.append(el("div", "label", c.turns.length > 1 ? "Questions, in order" : "Question"));
+                const turns = el("ol", "turns");
+                c.turns.forEach((turn) => turns.append(el("li", "", turn)));
+                body.append(turns);
+                c.failures.forEach((f) => {
+                    const run = el("div", "run");
+                    run.append(el("div", "label", `Run ${f.run} of ${report.k}: what was wrong`));
+                    const problems = el("ul");
+                    f.problems.forEach((p) => problems.append(el("li", "", p)));
+                    run.append(problems, el("div", "label", "Its answer"), el("div", "answer", plain(f.answer)));
+                    body.append(run);
+                });
+                box.append(summary, body);
+                return box;
+            }
+
+            async function load() {
+                const main = document.getElementById("main");
+                const res = await fetch("/evals/latest.json");
+                if (!res.ok) {
+                    document.getElementById("headline").textContent = "No eval run yet";
+                    main.append(el("p", "lede", "Run uv run python -m evals.run_evals to make one."));
+                    return;
+                }
+                const report = await res.json();
+                const failing = report.cases.filter((c) => c.failures.length);
+                const failedRuns = failing.reduce((n, c) => n + c.failures.length, 0);
+                document.getElementById("headline").textContent =
+                    `${percent(report.all.pass_hat_k)} of cases passed all ${report.k} runs`;
+                const ran = new Date(report.ran_at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+                main.append(el("p", "lede", `${report.all.cases} cases × ${report.k} runs · ${ran} · ${report.models.join(", ")}`));
+
+                const tiles = el("div", "tiles");
+                tiles.append(
+                    tile("Cases", report.all.cases, `each run ${report.k} times`),
+                    tile("pass@1", percent(report.all.pass_at_1), "of all runs passed"),
+                    tile(`pass^${report.k}`, percent(report.all.pass_hat_k), `of cases passed every run`),
+                    tile("Failed runs", failedRuns, `in ${failing.length} case${failing.length === 1 ? "" : "s"}`),
+                );
+                main.append(tiles);
+
+                const scores = el("h3", "", "By category");
+                scores.append(el("span", "", "pass@1: the share of runs that pass. pass^k: the share of cases that pass every run."));
+                main.append(scores, scoresTable(report));
+                const how = el("p", "how");
+                how.append("Made by ", el("code", "", "uv run python -m evals.run_evals"),
+                           ". Each case is a conversation run through the app, and checked in code against the data and evals/planted.json.");
+                main.append(el("div", "note-line"));
+                main.lastChild.append(how);
+
+                const heading = el("h3", "", "Failures");
+                heading.append(el("span", "", failing.length ? "Click a case to see what each failing run said." : ""));
+                main.append(heading);
+                if (!failing.length) main.append(el("div", "empty", `Every run passed.`));
+                failing.forEach((c) => main.append(failure(report, c)));
+            }
+
+            load();
+        </script>
+    </body>
+</html>

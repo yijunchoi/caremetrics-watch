@@ -33,6 +33,10 @@
             header svg { flex: none; }
             header h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--teal); }
             header .sub { margin-left: 0.6rem; padding-left: 0.9rem; border-left: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+            header nav { margin-left: auto; display: flex; gap: 0.25rem; }
+            header nav a { font-size: 13px; font-weight: 500; color: var(--muted); text-decoration: none; padding: 0.35rem 0.75rem; border-radius: 8px; }
+            header nav a:hover { color: var(--teal); background: var(--teal-tint); }
+            header nav a[aria-current="page"] { color: var(--teal); background: var(--teal-tint); }
 
             .layout { display: grid; grid-template-columns: minmax(0, 1fr) 400px; height: calc(100vh - 56px); }
             main { overflow-y: auto; padding: 2rem 2rem 3rem; }
@@ -188,6 +192,7 @@
             </svg>
             <h1>CareMetrics Watch</h1>
             <span class="sub">Hospital visits, Feb 2018 – Jan 2020 · latest month Jan 2020</span>
+            <nav><a href="/" aria-current="page">Dashboard</a><a href="/evals">Evals</a></nav>
         </header>
         <div class="layout">
             <main>
