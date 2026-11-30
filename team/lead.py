@@ -5,6 +5,7 @@ from functools import cache
 
 from agents import Agent, function_tool
 
+from charts import label
 from detect import RED_Z, THRESHOLD, break_down, detect, explaining_segments, monthly_visits, same_changes
 from guardrails import no_identifiers_in_answer
 from team.breakdown import start_breakdown
@@ -19,8 +20,9 @@ def flagged_changes() -> list[dict]:
 
     visits is the line the brief and the cards show: "usual 2,364/month → 1,985 in Jan 2020 (-16.0%)".
     same_change_as names the other flagged groups that are the same change (detect.same_changes).
-    For the page only: explained_by, the segments that explain the change (detect.explaining_segments,
-    so the same rule as the analysts), and months, the group's visits per month for the sparkline.
+    For the page only: label, its name for people (charts.label); linked, the same_change_as groups'
+    labels; explained_by, the segments that explain the change (detect.explaining_segments, so the
+    same rule as the analysts); and sd and months, for the sparkline and its usual range.
     """
     with db.cursor() as cursor:  # its own cursor: DuckDB connections aren't thread-safe
         flagged = [row for row in detect(cursor) if row["flagged"]]
@@ -29,11 +31,11 @@ def flagged_changes() -> list[dict]:
         months = {key: [visits for _, visits in monthly_visits(cursor, *key)] for key in breakdowns}
     pairs = same_changes(breakdowns)
 
-    def same_as(me):  # the other flagged groups that are this same change
-        return [group for pair in pairs if me in pair for _, group in pair - {me}]
+    def same_as(me):  # the other flagged groups that are this same change, as (dimension, group)
+        return [other for pair in pairs if me in pair for other in pair - {me}]
 
-    def explained_by(key):  # e.g. [{"dimension": "age_band", "segment": "80+"}]
-        return [{"dimension": d, "segment": s} for d, s in sorted(explaining_segments(breakdowns[key]))]
+    def explained_by(key):  # e.g. [{"dimension": "age_band", "segment": "80+", "label": "80+"}]
+        return [{"dimension": d, "segment": s, "label": label(d, s)} for d, s in sorted(explaining_segments(breakdowns[key]))]
 
     changes = []
     for r in flagged:
@@ -43,14 +45,17 @@ def flagged_changes() -> list[dict]:
             "usual_monthly_visits": r["mean"], "change_pct": r["change_pct"], "z": r["z"],
             "visits": f"usual {r['mean']:,.0f}/month → {r['latest']:,} in Jan 2020 ({r['change_pct']:+.1f}%)",
             "level": "red" if abs(r["z"]) > RED_Z else "amber",
-            "same_change_as": same_as(key),
+            "same_change_as": [group for _, group in same_as(key)],
+            "label": label(*key),
+            "linked": [label(*other) for other in same_as(key)],
             "explained_by": explained_by(key),
+            "sd": r["sd"],
             "months": months[key],
         })
     return changes
 
 
-PAGE_ONLY = {"explained_by", "months"}  # the Lead gets the analysts' findings for these instead
+PAGE_ONLY = {"label", "linked", "explained_by", "sd", "months"}  # the Lead gets the analysts' findings for these instead
 
 
 @function_tool

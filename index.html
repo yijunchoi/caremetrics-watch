@@ -24,8 +24,9 @@
             }
             * { box-sizing: border-box; }
             body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.55 var(--sans); }
-            /* Numbers in mono, every digit the same width, so columns of numbers line up */
-            .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+            /* Tabular numbers: every digit the same width, so columns of numbers line up */
+            .num { font-variant-numeric: tabular-nums; }
+            .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; } /* only the hero tiles, like a lab printout */
 
             header { display: flex; align-items: center; gap: 0.6rem; height: 56px; padding: 0 1.5rem;
                      background: var(--panel); border-bottom: 1px solid var(--line); }
@@ -64,12 +65,25 @@
             .change { font-size: 20px; font-weight: 500; } /* ▲/▼ in plain ink */
             .visits { font-size: 12px; color: var(--muted); }
             .spark { display: block; width: 100%; height: auto; margin: 0.45rem 0 0.35rem; }
-            /* The badge: how many SD from the usual month, amber or red by how unusual */
-            .badge { flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 600;
-                     border-radius: 999px; padding: 0.1rem 0.55rem; }
+            /* The badge: "Very unusual" or "Unusual", amber or red; the SD is in its tooltip */
+            .badge { flex: none; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 0.1rem 0.55rem; white-space: nowrap; cursor: help; }
             .badge.amber { color: var(--amber); background: var(--amber-tint); }
             .badge.red { color: var(--red); background: var(--red-tint); }
             .same { display: inline-block; font-size: 12px; color: var(--teal); background: var(--teal-tint); border-radius: 6px; padding: 0.05rem 0.45rem; margin-top: 0.45rem; }
+
+            /* The spread-out changes: a compact table; a row opens the detail panel like a card */
+            table.spread { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--panel);
+                           border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+            table.spread th { text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); padding: 0.55rem 1rem; border-bottom: 1px solid var(--line); }
+            table.spread td { padding: 0.55rem 1rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
+            table.spread tr:last-child td { border-bottom: none; }
+            table.spread tbody tr { cursor: pointer; transition: background 0.15s; }
+            table.spread tbody tr:hover { background: #fbfaf7; }
+            table.spread tbody tr:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; }
+            table.spread tr.selected { background: var(--teal-tint); }
+            table.spread .name { font-size: 14px; margin: 0 0.6rem 0 0; }
+            table.spread .change { font-size: 14px; margin-right: 0.6rem; }
+            table.spread td:last-child { color: var(--muted); }
 
             /* The detail panel of the selected card */
             .detail { margin-top: 2rem; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
@@ -164,7 +178,7 @@
                 </section>
                 <section class="group-of-cards">
                     <div class="section-head"><h3>Spread</h3><span>no single segment explains it</span></div>
-                    <div id="spread" class="cards"></div>
+                    <div id="spread"></div>
                 </section>
             </main>
             <aside>
@@ -188,9 +202,8 @@
             const KINDS = { visit_type: "Visit type", insurer: "Insurer", diagnosis: "Diagnosis", age_band: "Age band" };
             const EXAMPLES = ["What changed this month?", "How many emergency visits were there in Jan 2020?",
                               "Which insurer had the most visits in 2019?", "Why did Humana visits fall?"];
-            // The charts in the page's fonts and colours: Inter for words, mono for numbers and dates.
-            // svg, not canvas: the text is drawn again when the web fonts finish loading.
-            const MONO = "'IBM Plex Mono', ui-monospace, monospace";
+            // The charts in the page's font and colours.
+            // svg, not canvas: the text is drawn again when the web font finishes loading.
             const VEGA = {
                 actions: false,
                 renderer: "svg",
@@ -198,16 +211,14 @@
                     font: "Inter, system-ui, sans-serif", view: { stroke: null },
                     axis: { labelColor: "#6b7471", titleColor: "#6b7471", labelFontSize: 11, titleFontSize: 11, titleFontWeight: 500,
                             gridColor: "#efebe3", domainColor: "#ddd6c9", tickColor: "#ddd6c9" },
-                    axisQuantitative: { labelFont: MONO },
-                    axisTemporal: { labelFont: MONO },
                     title: { color: "#1d2826", subtitleColor: "#6b7471", anchor: "start", fontSize: 13, fontWeight: 600, subtitleFontSize: 11, subtitlePadding: 4 },
                     legend: { labelColor: "#6b7471", labelFontSize: 11 },
-                    text: { font: MONO, fontSize: 11 },
+                    text: { fontSize: 11 },
                 },
             };
             const number = (n) => Math.round(n).toLocaleString("en-US");
-            const short = (group) => group.replace(/ \((disorder|finding)\)$/, ""); // "Anemia (disorder)" -> "Anemia"
-            const visitWord = (type) => (type === "urgentcare" ? "urgent care" : type);
+            // Groups are shown by c.label ("No insurance", "Inpatient"), made by charts.label on the server
+            const linked = (c) => el("span", "same", "Linked: " + c.linked.join(", ")); // the same change, seen in another group
 
             function el(tag, className, text) {
                 const node = document.createElement(tag);
@@ -218,28 +229,34 @@
 
             // --- The parts every card and the detail panel show ---
 
-            // "12.3 SD", amber or red by how unusual (c.level), never by direction
+            // "Very unusual" or "Unusual", amber or red by how unusual (c.level), never by direction
             function badge(c) {
-                const b = el("span", "badge " + c.level, Math.abs(c.z).toFixed(1) + " SD");
-                b.title = `z = ${c.z}: ${c.level === "red" ? "very unusual, more than 3" : "unusual, 2 to 3"} SD from the usual month`;
+                const b = el("span", "badge " + c.level, c.level === "red" ? "Very unusual" : "Unusual");
+                b.title = `${Math.abs(c.z).toFixed(1)} SD ${c.z > 0 ? "above" : "below"} the usual month (z = ${c.z})`;
                 return b;
             }
             // "▲ +34.2%", in plain ink
             const change = (c) => el("span", "change num", (c.z > 0 ? "▲ " : "▼ ") + (c.change_pct > 0 ? "+" : "") + c.change_pct.toFixed(1) + "%");
             const visitsLine = (c) => el("div", "visits num", `usual ${number(c.usual_monthly_visits)}/month → ${number(c.visits_jan_2020)} in Jan 2020`);
 
-            // The 24 months as a small line, the usual month as a dashed line, and Jan 2020 as a dot
+            // The 24 months as a small line, Jan 2020 as a dot, and the usual range shaded behind:
+            // mean ± 2 SD of the 12 months before, as in the trend chart. A spike leaves the band.
             function sparkline(c) {
                 const W = 220, H = 44, PAD = 5;
                 const values = c.months;
-                const low = Math.min(...values, c.usual_monthly_visits), high = Math.max(...values, c.usual_monthly_visits);
+                const bandLow = c.usual_monthly_visits - 2 * c.sd, bandHigh = c.usual_monthly_visits + 2 * c.sd;
+                const low = Math.min(...values, bandLow), high = Math.max(...values, bandHigh);
                 const x = (i) => PAD + (i * (W - 2 * PAD)) / (values.length - 1);
                 const y = (v) => H - PAD - ((v - low) * (H - 2 * PAD)) / (high - low || 1);
                 const NS = "http://www.w3.org/2000/svg";
                 const svg = document.createElementNS(NS, "svg");
                 svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
                 svg.setAttribute("class", "spark");
-                svg.setAttribute("aria-label", `${values.length} months of visits, Jan 2020 last`);
+                svg.setAttribute("aria-label", `${values.length} months of visits, Jan 2020 last, with the usual range shaded`);
+                const band = document.createElementNS(NS, "rect");
+                Object.entries({ x: PAD, width: W - 2 * PAD, y: y(bandHigh), height: y(bandLow) - y(bandHigh),
+                                 fill: "#e6f1ef", rx: 2 }).forEach(([k, v]) => band.setAttribute(k, v));
+                svg.append(band);
                 const usual = document.createElementNS(NS, "line");
                 Object.entries({ x1: PAD, x2: W - PAD, y1: y(c.usual_monthly_visits), y2: y(c.usual_monthly_visits),
                                  stroke: "#c9c2b4", "stroke-dasharray": "3 3", "stroke-width": 1 }).forEach(([k, v]) => usual.setAttribute(k, v));
@@ -258,15 +275,16 @@
             function cause(c) {
                 if (!c.explained_by.length) return "Spread across the group: no single segment explains it";
                 const by = {}; // dimension -> its segments
-                c.explained_by.forEach((s) => (by[s.dimension] ??= []).push(s.segment));
-                const who = by.age_band ? "patients " + by.age_band.join(" and ") : "";
-                const type = by.visit_type ? by.visit_type.map(visitWord).join(" and ") + " visits" : "";
-                const uninsured = by.insurer && by.insurer.includes("NO_INSURANCE");
+                c.explained_by.forEach((s) => (by[s.dimension] ??= []).push(s));
+                const names = (dimension) => by[dimension].map((s) => s.label).join(" and ");
+                const who = by.age_band ? "patients " + names("age_band") : "";
+                const type = by.visit_type ? names("visit_type").toLowerCase() + " visits" : ""; // mid-sentence: "inpatient visits"
+                const uninsured = by.insurer && by.insurer.some((s) => s.segment === "NO_INSURANCE");
                 let phrase = type && who ? `${type} by ${who}` : type || who;
-                if (!phrase && by.insurer) phrase = (uninsured ? "uninsured" : by.insurer.join(" and ")) + " patients"; // "Humana patients"
-                else if (by.insurer) phrase += uninsured ? " with no insurance" : " on " + by.insurer.join(" and ");
+                if (!phrase && by.insurer) phrase = (uninsured ? "uninsured" : names("insurer")) + " patients"; // "Humana patients"
+                else if (by.insurer) phrase += uninsured ? " with no insurance" : " on " + names("insurer");
                 phrase ||= "visits";
-                if (by.diagnosis) phrase += " for " + by.diagnosis.map(short).join(" and ");
+                if (by.diagnosis) phrase += " for " + names("diagnosis");
                 return "Driven by " + phrase;
             }
 
@@ -276,7 +294,7 @@
 
             function tile(label, value, note) {
                 const t = el("div", "tile");
-                t.append(el("div", "label", label), el("div", "value num", value), el("div", "note", note));
+                t.append(el("div", "label", label), el("div", "value mono", value), el("div", "note", note));
                 return t;
             }
 
@@ -291,26 +309,49 @@
                     tile("Flagged", changes.length, "more than 2 SD from usual"),
                     tile("Explained", explained.length, "one segment holds most of it"),
                     tile("Spread", spread.length, "no single cause"),
-                    tile("Biggest |z|", Math.abs(biggest.z).toFixed(1) + " SD", `${short(biggest.group)} · ${KINDS[biggest.dimension].toLowerCase()}`),
+                    tile("Biggest |z|", Math.abs(biggest.z).toFixed(1) + " SD", `${biggest.label} · ${KINDS[biggest.dimension].toLowerCase()}`),
                 );
-                [["explained", explained], ["spread", spread]].forEach(([id, group]) => {
-                    group.forEach((c) => document.getElementById(id).append(card(c)));
-                });
+                explained.forEach((c) => document.getElementById("explained").append(card(c)));
+                document.getElementById("spread").append(spreadTable(spread));
             }
 
+            // An explained change: a card with its sparkline
             function card(c) {
                 const node = el("button", "card");
                 node.title = c.group;
                 const top = el("div", "card-top");
                 top.append(el("span", "kind", KINDS[c.dimension]), badge(c));
-                node.append(top, el("div", "name", short(c.group)), change(c), sparkline(c), visitsLine(c));
-                if (c.same_change_as.length) node.append(el("div", "same", "Same change as " + c.same_change_as.map(short).join(", ")));
+                node.append(top, el("div", "name", c.label), change(c), sparkline(c), visitsLine(c));
+                if (c.linked.length) node.append(linked(c));
                 node.addEventListener("click", () => openDetail(c, node));
                 return node;
             }
 
+            // The spread-out changes: one row each. A row opens the same detail panel as a card.
+            function spreadTable(changes) {
+                const table = el("table", "spread");
+                const head = el("tr");
+                ["Metric", "Change", "Usual → Jan 2020"].forEach((name) => head.append(el("th", "", name)));
+                table.append(el("thead"), el("tbody"));
+                table.tHead.append(head);
+                changes.forEach((c) => {
+                    const row = el("tr");
+                    row.tabIndex = 0; // reachable with Tab; Enter opens it
+                    const metric = el("td");
+                    metric.append(el("span", "name", c.label), el("span", "kind", KINDS[c.dimension]));
+                    const changeCell = el("td");
+                    changeCell.append(change(c), badge(c));
+                    row.append(metric, changeCell,
+                               el("td", "num", `${number(c.usual_monthly_visits)}/month → ${number(c.visits_jan_2020)}`));
+                    row.addEventListener("click", () => openDetail(c, row));
+                    row.addEventListener("keydown", (e) => { if (e.key === "Enter") openDetail(c, row); });
+                    table.tBodies[0].append(row);
+                });
+                return table;
+            }
+
             async function openDetail(c, node) {
-                document.querySelectorAll(".card.selected").forEach((other) => other.classList.remove("selected"));
+                document.querySelectorAll(".selected").forEach((other) => other.classList.remove("selected"));
                 node.classList.add("selected");
                 selected = c;
 
@@ -318,14 +359,14 @@
                 detail.hidden = false;
                 const top = el("div", "detail-top");
                 const title = el("div");
-                title.append(el("div", "eyebrow", KINDS[c.dimension]), el("h3", "", c.group));
+                title.append(el("div", "eyebrow", KINDS[c.dimension]), el("h3", "", c.label));
                 const close = el("button", "close", "×");
                 close.title = "Close";
                 close.addEventListener("click", () => { detail.hidden = true; node.classList.remove("selected"); selected = null; });
                 top.append(title, close);
                 const facts = el("div", "facts");
                 facts.append(change(c), badge(c), visitsLine(c));
-                if (c.same_change_as.length) facts.append(el("span", "same", "Same change as " + c.same_change_as.map(short).join(", ")));
+                if (c.linked.length) facts.append(linked(c));
                 // The analyst's finding takes ~15 s the first time: grey bars until it comes
                 const finding = el("div", "finding");
                 finding.append(el("div", "who", "Breakdown Analyst"), el("span", "skeleton"), el("span", "skeleton"));

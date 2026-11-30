@@ -20,6 +20,23 @@ MARKER = re.compile(r"\[chart: *(\w+) *\| *(.+?) *\]")
 TEAL, SOFT_TEAL, PALE_TEAL, INK = "#0b5d5e", "#4f9a94", "#a8cfca", "#1d2826"
 AMBER, RED = "#a15c07", "#b42318"
 
+DIMENSION_NAMES = {"visit_type": "Visit type", "insurer": "Insurer", "diagnosis": "Diagnosis", "age_band": "Age band"}
+VISIT_TYPES = {"urgentcare": "Urgent care"}  # the others just get a capital letter
+
+
+def label(dimension: str, value: str) -> str:
+    """A group or segment's name for people: 'NO_INSURANCE' -> 'No insurance', 'inpatient' -> 'Inpatient',
+    'Anemia (disorder)' -> 'Anemia', '(none recorded)' -> 'No diagnosis recorded'. The data keeps the raw names."""
+    if value == "(none recorded)":
+        return {"diagnosis": "No diagnosis recorded", "insurer": "No insurer recorded"}.get(dimension, "None recorded")
+    if dimension == "insurer" and value == "NO_INSURANCE":
+        return "No insurance"
+    if dimension == "visit_type":
+        return VISIT_TYPES.get(value, value.capitalize())
+    if dimension == "diagnosis":
+        return re.sub(r" \((disorder|finding)\)$", "", value)
+    return value
+
 
 def trend_chart(cursor, row: dict) -> dict:
     """row is one detect() row: its dimension, group, z, and the mean and SD of the 12 months before."""
@@ -35,12 +52,12 @@ def trend_chart(cursor, row: dict) -> dict:
     }
     latest = {**months[-1], "label": f"Jan 2020: z = {row['z']}"}
     # A label every 3 months, e.g. "Jan 2020"; every layer shares it, so the axis is drawn once
-    axis = {"format": "%b %Y", "tickCount": {"interval": "month", "step": 3}, "labelAngle": -40}
+    axis = {"format": "%b %Y", "tickCount": {"interval": "month", "step": 3}, "labelAngle": -40, "labelOverlap": "greedy"}
     x = {"field": "month", "type": "temporal", "title": None, "axis": axis}
     y = {"field": "visits", "type": "quantitative", "title": "Visits", "scale": {"zero": False}}
     return {
         "$schema": SCHEMA,
-        "title": {"text": f"{row['group']}: visits per month",
+        "title": {"text": f"{label(row['dimension'], row['group'])}: visits per month",
                   "subtitle": f"Shaded: the usual range, mean ± {THRESHOLD:g} SD of the 12 months before Jan 2020"},
         "width": "container",
         "height": 180,
@@ -65,26 +82,29 @@ def breakdown_chart(breakdown: dict) -> dict | None:
     if not dimensions:
         return None
     rows = [
-        {"dimension": dimension, "segment": s["segment"],
+        {"dimension": DIMENSION_NAMES[dimension], "segment": label(dimension, s["segment"]),
          "share_of_change": s["share_of_change_pct"], "usual_share": s["usual_share_pct"]}
         for dimension in dimensions
         for s in breakdown["breakdowns"][dimension]
     ]
-    y = {"field": "segment", "type": "nominal", "title": None,
+    # labelLimit: a long name is cut short with "…", so the bars keep most of the width
+    y = {"field": "segment", "type": "nominal", "title": None, "axis": {"labelLimit": 150},
          "sort": {"field": "share_of_change", "order": "descending"}}
+    # Few ticks, and any label that would overlap another is dropped: the chart is often half the page wide
+    x_axis = {"tickCount": 4, "labelOverlap": "greedy", "labelFlush": True}
     return {
         "$schema": SCHEMA,
-        "title": {"text": f"{breakdown['group']}: where the change came from",
+        "title": {"text": f"{label(breakdown['dimension'], breakdown['group'])}: where the change came from",
                   "subtitle": "Bar: the segment's share of the change. Tick: its usual share of the visits."},
         "width": "container",
         "data": {"values": rows},
         "layer": [
             {"mark": "bar",
-             "encoding": {"y": y, "x": {"field": "share_of_change", "type": "quantitative", "title": "% of the change"},
+             "encoding": {"y": y, "x": {"field": "share_of_change", "type": "quantitative", "title": "% of the change", "axis": x_axis},
                           "color": {"field": "dimension", "type": "nominal", "title": None,
                                     "scale": {"range": [TEAL, SOFT_TEAL, PALE_TEAL]}}}},
             {"mark": {"type": "tick", "color": INK, "thickness": 2},
-             "encoding": {"y": y, "x": {"field": "usual_share", "type": "quantitative"}}},
+             "encoding": {"y": y, "x": {"field": "usual_share", "type": "quantitative", "axis": None}}},  # one x axis: the bars'
         ],
     }
 
