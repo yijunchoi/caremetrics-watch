@@ -7,6 +7,7 @@ import asyncio
 import json
 from types import SimpleNamespace
 
+from drawer import rows_table
 from guardrails import (
     no_identifiers_in_answer,
     no_identifiers_in_query,
@@ -79,5 +80,21 @@ for text, expected in ANSWER_CASES:
 small = json.dumps({"columns": ["visits", "patients"], "rows": [[2, 2]]})
 message = no_small_groups.guardrail_function(SimpleNamespace(context=None, output=small)).behavior["message"]
 report("no_small_groups", "the rejection doesn't say the 2", "hidden", "said" if "2" in message.replace("11", "") else "hidden")
+
+# The drawer's rows tables (drawer.rows_table): the same small-group rule, row by row, and display names.
+# A break_down table with a 7-patient segment, as from a tool that has no guardrail on it:
+table = rows_table(json.dumps({
+    "columns": ["dimension", "segment", "visits_latest", "usual_visits", "patients_latest", "patients_before"],
+    "rows": [["insurer", "NO_INSURANCE", 875, 1200.4, 610, 1900], ["insurer", "Humana", 12, 8.3, 7, 40]],
+}))
+report("drawer.rows_table", "the 7-patient Humana segment is hidden", "hidden",
+       "hidden" if table["hidden"] == 1 and "Humana" not in json.dumps(table) else "shown")
+report("drawer.rows_table", "a large segment stays, with display names", "kept",
+       "kept" if table["rows"] == [["Insurer", "No insurance", 875, 1200.4, 610, 1900]] else str(table["rows"]))
+# find_changes' list of objects: a group of 5 visits in Jan 2020 is hidden, though no patient count comes with it
+table = rows_table(json.dumps([{"group": "inpatient", "dimension": "visit_type", "visits_jan_2020": 5},
+                               {"group": "urgentcare", "dimension": "visit_type", "visits_jan_2020": 412}]))
+report("drawer.rows_table", "a 5-visit group is hidden; 'urgentcare' shows as 'Urgent care'", "ok",
+       "ok" if table["hidden"] == 1 and table["rows"] == [["Urgent care", "Visit type", 412]] else str(table))
 
 print("\nPASS" if not failures else f"\nFAIL: {failures} cases")

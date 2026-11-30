@@ -6,6 +6,7 @@ On run_sql (tools/sql.py), before the query runs:
 On run_sql, after it runs:
 - no_identifiers_in_result: no patient names, SSNs, addresses or Ids in the rows.
 - no_small_groups: no count of 1 to 10 patients or visits: groups that small could single someone out.
+  drop_small_groups applies the same rule to the tables in the page's "How this was found" drawer.
 On the answer the user sees (Desk and Analyst):
 - no_identifiers_in_answer: the same identifier check. Tripping it stops the run.
 A rejected tool call goes back to the model as the tool's answer, with the reason, so it can try
@@ -119,6 +120,20 @@ def no_identifiers_in_result(data) -> ToolGuardrailFunctionOutput:
 COUNT_COLUMN = re.compile(r"patient|visit|encounter|admission|case|count|^n$|^num")
 
 
+def is_small(column: str, value) -> bool:
+    """A count of 1 to 10 patients or visits: a group small enough to single someone out.
+
+    Only whole numbers count: a monthly average like 8.3 visits is not a group of people.
+    """
+    return bool(COUNT_COLUMN.search(column.lower())) and isinstance(value, int) and 0 < value < SMALLEST_GROUP
+
+
+def drop_small_groups(columns: list[str], rows: list[list]) -> tuple[list[list], int]:
+    """The rows with no small group in them (is_small), and how many were left out. For the page's tables."""
+    kept = [row for row in rows if not any(is_small(column, value) for column, value in zip(columns, row))]
+    return kept, len(rows) - len(kept)
+
+
 @tool_output_guardrail
 def no_small_groups(data) -> ToolGuardrailFunctionOutput:
     """Reject results with a group of 1 to 10 patients or visits.
@@ -138,9 +153,7 @@ def no_small_groups(data) -> ToolGuardrailFunctionOutput:
             "Add count(DISTINCT PATIENT) AS patients."
         )
     for i, column in enumerate(result.get("columns", [])):
-        if not COUNT_COLUMN.search(column.lower()):
-            continue
-        if any(isinstance(row[i], int) and 0 < row[i] < SMALLEST_GROUP for row in result["rows"]):
+        if any(is_small(column, row[i]) for row in result["rows"]):
             # Never quote the small numbers here: the model reads this message, and would pass them on.
             return ToolGuardrailFunctionOutput.reject_content(
                 f"Rejected: column '{column}' has groups of fewer than {SMALLEST_GROUP}. "

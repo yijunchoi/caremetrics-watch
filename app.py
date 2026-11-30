@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from background import BackgroundAgents
 from charts import add_charts, group_charts
+from drawer import rows_table
 from guardrails import find_identifiers
 from team import breakdown
 from team.desk import desk
@@ -68,8 +69,11 @@ class RecordToolCalls(RunHooks):
         # agent.name tells the page which agent made the call.
         call = {"name": tool.name, "args": json.loads(context.tool_arguments), "result": str(result), "agent": agent.name}
         self.tool_calls += [call]
+        table = rows_table(call["result"])  # small groups left out, display names
         self.step(agent.name)["tool_calls"].append({
             **call,
+            "result": "" if table else call["result"],  # a table replaces the raw rows: the page gets only the table
+            "table": table,
             "sql": SQL_RUN.pop(context.tool_call_id, []),  # [] for a tool that runs no SQL
             "seconds": round(time.monotonic() - self.started.pop(context.tool_call_id, time.monotonic()), 2),
         })

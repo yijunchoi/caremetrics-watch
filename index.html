@@ -149,6 +149,9 @@
             .call-head code { font-family: var(--mono); font-size: 12px; color: var(--teal-dark); background: var(--teal-tint); border-radius: 4px; padding: 0 0.35rem; }
             .call-head .args { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
             .trace .label { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-top: 0.5rem; }
+            .trace pre.sql { margin-bottom: 0.2rem; }
+            .toggle { font: inherit; font-size: 12px; font-weight: 500; color: var(--teal); background: none; border: none; padding: 0; cursor: pointer; }
+            .toggle:hover { text-decoration: underline; }
             .rows .scroll { overflow-x: auto; margin-top: 0.2rem; border: 1px solid var(--line); border-radius: 8px; }
             .rows table { border-collapse: collapse; font-size: 12px; white-space: nowrap; }
             .rows th, .rows td { padding: 0.25rem 0.6rem; text-align: left; border-bottom: 1px solid var(--line); }
@@ -468,21 +471,14 @@
                 return ROLES[step.agent] || "";
             }
 
-            // A tool's result as a table, if it has rows: run_sql and break_down give {columns, rows};
-            // find_changes gives a list of objects. null for anything else.
+            // A tool's rows, as the server made them (drawer.rows_table): small groups already left out,
+            // display names already in. call.table is null for a tool that returns no rows.
             const MAX_ROWS = 10;
-            function rowsTable(result) {
-                let data;
-                try { data = JSON.parse(result); } catch { return null; }
-                let columns, rows;
-                if (Array.isArray(data) && data.length && typeof data[0] === "object") {
-                    columns = Object.keys(data[0]);
-                    rows = data.map((item) => columns.map((column) => item[column]));
-                } else if (data && Array.isArray(data.columns) && Array.isArray(data.rows)) {
-                    ({ columns, rows } = data);
-                } else return null;
+            function rowsTable({ columns, rows, hidden }) {
                 const box = el("div", "rows");
-                box.append(el("div", "label", `Rows: ${rows.length}` + (rows.length > MAX_ROWS ? `, first ${MAX_ROWS} shown` : "")));
+                let note = `Rows: ${rows.length}` + (rows.length > MAX_ROWS ? `, first ${MAX_ROWS} shown` : "");
+                if (hidden) note += ` · ${hidden} hidden: fewer than 11 patients or visits`;
+                box.append(el("div", "label", note));
                 const table = el("table");
                 const head = el("tr");
                 columns.forEach((column) => head.append(el("th", "", column)));
@@ -505,13 +501,28 @@
                 head.append(el("code", "", call.name), el("span", "args", args.length > 140 ? args.slice(0, 140) + "…" : args),
                             el("span", "time num", call.seconds ? `${call.seconds} s` : ""));
                 div.append(head);
-                call.sql.forEach((query) => { div.append(el("div", "label", "SQL"), el("pre", "", query)); });
-                if (call.name !== "handoff") {
-                    const table = rowsTable(call.result);
-                    if (table) div.append(table);
-                    else div.append(el("div", "label", "Result"), el("pre", "", call.result.length > 1500 ? call.result.slice(0, 1500) + "…" : call.result));
-                }
+                call.sql.forEach((query) => div.append(sqlBlock(query)));
+                if (call.table) div.append(rowsTable(call.table));
+                else if (call.name !== "handoff") div.append(el("div", "label", "Result"), el("pre", "", call.result.length > 1500 ? call.result.slice(0, 1500) + "…" : call.result));
                 return div;
+            }
+
+            // A query folded to its first line, with a "Show SQL" toggle for the rest
+            function sqlBlock(query) {
+                const lines = query.split("\n");
+                const pre = el("pre", "sql", lines.length > 1 ? lines[0] + " …" : query);
+                const box = el("div");
+                box.append(el("div", "label", "SQL"), pre);
+                if (lines.length > 1) {
+                    const toggle = el("button", "toggle", "Show SQL");
+                    toggle.addEventListener("click", () => {
+                        const open = toggle.textContent === "Show SQL";
+                        pre.textContent = open ? query : lines[0] + " …";
+                        toggle.textContent = open ? "Hide SQL" : "Show SQL";
+                    });
+                    box.append(toggle);
+                }
+                return box;
             }
 
             function traceDrawer(trace) {
