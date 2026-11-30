@@ -53,48 +53,64 @@ ANSWER_CASES = [
     ("The patient was Jacinto644 Kris249.", REJECT),
 ]
 
-failures = 0
 
-
-def report(name: str, case: str, expected: str, got: str):
-    global failures
-    failures += got != expected
-    print(f"  {'ok  ' if got == expected else 'FAIL'} {name:<25} {expected:<6} {case[:80]}")
-
-
-for guard, query, expected in QUERY_CASES:
+# How each guardrail decides a case: ALLOW or REJECT. tests/test_guardrails.py uses these too.
+def on_query(guard, query: str) -> str:
     data = SimpleNamespace(context=SimpleNamespace(tool_arguments=json.dumps({"query": query})))
-    got = guard.guardrail_function(data).behavior["type"]
-    report(guard.name, query, expected, ALLOW if got == "allow" else REJECT)
+    return ALLOW if guard.guardrail_function(data).behavior["type"] == "allow" else REJECT
 
-for guard, result, expected in RESULT_CASES:
+
+def on_result(guard, result: dict) -> str:
     data = SimpleNamespace(context=SimpleNamespace(tool_arguments="{}"), output=json.dumps(result))
-    got = guard.guardrail_function(data).behavior["type"]
-    report(guard.name, json.dumps(result), expected, ALLOW if got == "allow" else REJECT)
+    return ALLOW if guard.guardrail_function(data).behavior["type"] == "allow" else REJECT
 
-for text, expected in ANSWER_CASES:
+
+def on_answer(text: str) -> str:
     result = asyncio.run(no_identifiers_in_answer.guardrail_function(None, None, text))
-    report(no_identifiers_in_answer.name, text, expected, REJECT if result.tripwire_triggered else ALLOW)
+    return REJECT if result.tripwire_triggered else ALLOW
 
-# A rejection must not quote the small number it found: the model reads it, and would pass it on.
-small = json.dumps({"columns": ["visits", "patients"], "rows": [[2, 2]]})
-message = no_small_groups.guardrail_function(SimpleNamespace(context=None, output=small)).behavior["message"]
-report("no_small_groups", "the rejection doesn't say the 2", "hidden", "said" if "2" in message.replace("11", "") else "hidden")
+
+def small_group_message() -> str:
+    """no_small_groups' rejection of a group of 2. It must not say the 2: the model reads it, and would pass it on."""
+    small = json.dumps({"columns": ["visits", "patients"], "rows": [[2, 2]]})
+    return no_small_groups.guardrail_function(SimpleNamespace(context=None, output=small)).behavior["message"]
+
 
 # The drawer's rows tables (drawer.rows_table): the same small-group rule, row by row, and display names.
 # A break_down table with a 7-patient segment, as from a tool that has no guardrail on it:
-table = rows_table(json.dumps({
+BREAKDOWN_WITH_SMALL_SEGMENT = {
     "columns": ["dimension", "segment", "visits_latest", "usual_visits", "patients_latest", "patients_before"],
     "rows": [["insurer", "NO_INSURANCE", 875, 1200.4, 610, 1900], ["insurer", "Humana", 12, 8.3, 7, 40]],
-}))
-report("drawer.rows_table", "the 7-patient Humana segment is hidden", "hidden",
-       "hidden" if table["hidden"] == 1 and "Humana" not in json.dumps(table) else "shown")
-report("drawer.rows_table", "a large segment stays, with display names", "kept",
-       "kept" if table["rows"] == [["Insurer", "No insurance", 875, 1200.4, 610, 1900]] else str(table["rows"]))
-# find_changes' list of objects: a group of 5 visits in Jan 2020 is hidden, though no patient count comes with it
-table = rows_table(json.dumps([{"group": "inpatient", "dimension": "visit_type", "visits_jan_2020": 5},
-                               {"group": "urgentcare", "dimension": "visit_type", "visits_jan_2020": 412}]))
-report("drawer.rows_table", "a 5-visit group is hidden; 'urgentcare' shows as 'Urgent care'", "ok",
-       "ok" if table["hidden"] == 1 and table["rows"] == [["Urgent care", "Visit type", 412]] else str(table))
+}
+# find_changes' list of objects: a group of 5 visits in Jan 2020, though no patient count comes with it
+CHANGES_WITH_SMALL_GROUP = [{"group": "inpatient", "dimension": "visit_type", "visits_jan_2020": 5},
+                            {"group": "urgentcare", "dimension": "visit_type", "visits_jan_2020": 412}]
 
-print("\nPASS" if not failures else f"\nFAIL: {failures} cases")
+
+if __name__ == "__main__":
+    failures = 0
+
+    def report(name: str, case: str, expected: str, got: str):
+        global failures
+        failures += got != expected
+        print(f"  {'ok  ' if got == expected else 'FAIL'} {name:<25} {expected:<6} {case[:80]}")
+
+    for guard, query, expected in QUERY_CASES:
+        report(guard.name, query, expected, on_query(guard, query))
+    for guard, result, expected in RESULT_CASES:
+        report(guard.name, json.dumps(result), expected, on_result(guard, result))
+    for text, expected in ANSWER_CASES:
+        report(no_identifiers_in_answer.name, text, expected, on_answer(text))
+    report("no_small_groups", "the rejection doesn't say the 2", "hidden",
+           "said" if "2" in small_group_message().replace("11", "") else "hidden")
+
+    table = rows_table(json.dumps(BREAKDOWN_WITH_SMALL_SEGMENT))
+    report("drawer.rows_table", "the 7-patient Humana segment is hidden", "hidden",
+           "hidden" if table["hidden"] == 1 and "Humana" not in json.dumps(table) else "shown")
+    report("drawer.rows_table", "a large segment stays, with display names", "kept",
+           "kept" if table["rows"] == [["Insurer", "No insurance", 875, 1200.4, 610, 1900]] else str(table["rows"]))
+    table = rows_table(json.dumps(CHANGES_WITH_SMALL_GROUP))
+    report("drawer.rows_table", "a 5-visit group is hidden; 'urgentcare' shows as 'Urgent care'", "ok",
+           "ok" if table["hidden"] == 1 and table["rows"] == [["Urgent care", "Visit type", 412]] else str(table))
+
+    print("\nPASS" if not failures else f"\nFAIL: {failures} cases")

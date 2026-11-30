@@ -18,8 +18,9 @@ try:
         read_only=True,
         config={"enable_external_access": False, "lock_configuration": True, "memory_limit": "256MB"},
     )
-except duckdb.Error:
-    raise SystemExit("No database found. Run `uv run build_data.py` first.")
+except duckdb.Error as e:
+    # Say DuckDB's reason: a missing file is one, but so is the file already open with other settings
+    raise SystemExit(f"Can't open {DB_PATH}: {e}\nIf the file is missing, run `uv run build_data.py` first.")
 
 
 # The SQL each tool call ran, by the call's tool_call_id, for the page's "How this was found".

@@ -11,3 +11,12 @@ dependencies = [
     "duckdb>=1.1",
     "python-dotenv>=1.0",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]  # so the tests import app modules (detect, guardrails, ...) the way the app does

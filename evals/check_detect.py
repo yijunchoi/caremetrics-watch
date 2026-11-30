@@ -10,9 +10,8 @@ Passes when:
 import json
 from pathlib import Path
 
-import duckdb
-
 from detect import DIMENSIONS, detect
+from tools.db import db  # the app's one connection: DuckDB won't open the file twice with different settings
 
 ROOT = Path(__file__).parent.parent
 MIN_CAUSE_SHARE = 0.5
@@ -21,7 +20,6 @@ key = json.loads((ROOT / "evals" / "planted.json").read_text())
 planted = {(c["dimension"], c["group"]): c for c in key["changes"]}
 latest_month = f"DATE '{key['month']}-01'"
 
-db = duckdb.connect(str(ROOT / "data" / "hospital.duckdb"), read_only=True)
 rows = {(r["dimension"], r["group"]): r for r in detect(db)}
 
 
@@ -37,30 +35,31 @@ def change_in(filters: dict) -> float:
     return latest - mean
 
 
-failures = []
-print("Planted changes:")
-for (dimension, group), change in planted.items():
-    row = rows.get((dimension, group))
-    z = row["z"] if row else None
-    ok = z is not None and abs(z) > 3 and (z > 0) == (change["direction"] == "up")
-    failures += [] if ok else [f"missed: {dimension} / {group}"]
+if __name__ == "__main__":  # tests/test_detect.py imports the answer key and change_in from here
+    failures = []
+    print("Planted changes:")
+    for (dimension, group), change in planted.items():
+        row = rows.get((dimension, group))
+        z = row["z"] if row else None
+        ok = z is not None and abs(z) > 3 and (z > 0) == (change["direction"] == "up")
+        failures += [] if ok else [f"missed: {dimension} / {group}"]
 
-    cause_note = ""
-    if change["cause"]:
-        # The cause's share of the change: e.g. extra emergency visits by 80+ Medicare patients,
-        # out of all extra emergency visits.
-        share = change_in({dimension: group, **change["cause"]}) / change_in({dimension: group})
-        cause_ok = share >= MIN_CAUSE_SHARE
-        failures += [] if cause_ok else [f"weak cause: {dimension} / {group} ({share:.0%})"]
-        cause_note = f"  cause {change['cause']} explains {share:.0%}" + ("" if cause_ok else " WEAK")
-    print(f"  {'ok  ' if ok else 'MISS'} {dimension:<11} {group[:40]:<40} {change['direction']:<5} "
-          f"z = {z:>6}{cause_note}")
+        cause_note = ""
+        if change["cause"]:
+            # The cause's share of the change: e.g. extra emergency visits by 80+ Medicare patients,
+            # out of all extra emergency visits.
+            share = change_in({dimension: group, **change["cause"]}) / change_in({dimension: group})
+            cause_ok = share >= MIN_CAUSE_SHARE
+            failures += [] if cause_ok else [f"weak cause: {dimension} / {group} ({share:.0%})"]
+            cause_note = f"  cause {change['cause']} explains {share:.0%}" + ("" if cause_ok else " WEAK")
+        print(f"  {'ok  ' if ok else 'MISS'} {dimension:<11} {group[:40]:<40} {change['direction']:<5} "
+              f"z = {z:>6}{cause_note}")
 
-print("\nOther groups past |z| > 2 (chance):")
-for key_, row in rows.items():
-    if key_ not in planted and row["flagged"]:
-        too_big = abs(row["z"]) > 3
-        failures += [f"unplanted big move: {key_}"] if too_big else []
-        print(f"  {'BIG ' if too_big else '    '} {row['dimension']:<11} {row['group']:<40} z = {row['z']}")
+    print("\nOther groups past |z| > 2 (chance):")
+    for key_, row in rows.items():
+        if key_ not in planted and row["flagged"]:
+            too_big = abs(row["z"]) > 3
+            failures += [f"unplanted big move: {key_}"] if too_big else []
+            print(f"  {'BIG ' if too_big else '    '} {row['dimension']:<11} {row['group']:<40} z = {row['z']}")
 
-print("\nPASS" if not failures else "\nFAIL\n  " + "\n  ".join(failures))
+    print("\nPASS" if not failures else "\nFAIL\n  " + "\n  ".join(failures))

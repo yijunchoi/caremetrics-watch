@@ -1,0 +1,22 @@
+# Run the tests on every push: detection, guardrails and entity matching (tests/).
+# They need no model and no cloud login: only the code and data/hospital.duckdb, which is in the repo.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14" # the version uv.lock was made with locally
+          enable-cache: true
+      - name: Install the locked dependencies, with pytest
+        run: uv sync --locked
+      - name: Run the tests
+        run: uv run pytest -v
