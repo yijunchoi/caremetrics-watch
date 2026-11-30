@@ -7,15 +7,15 @@ from agents.tool_context import ToolContext
 from pydantic import BaseModel
 
 from background import BackgroundAgents
-from detect import break_down
+from detect import break_down, month_name, month_words
 from guardrails import no_small_groups
 from team.models import SETTINGS, STRONG_MODEL
 from tools.db import SQL_RUN, RecordingCursor, db
 
 
 @function_tool(name_override="break_down", tool_output_guardrails=[no_small_groups])
-def break_down_tool(ctx: ToolContext, dimension: str, group: str) -> str:
-    """Split one group's Jan 2020 change by each other dimension. Segments under 11 patients are left out.
+def break_down_tool(ctx: ToolContext[BackgroundAgents], dimension: str, group: str) -> str:
+    """Split one group's change this month by each other dimension. Segments under 11 patients are left out.
 
     Args:
         dimension: The flagged group's dimension: 'visit_type', 'insurer', 'diagnosis' or 'age_band'.
@@ -25,7 +25,7 @@ def break_down_tool(ctx: ToolContext, dimension: str, group: str) -> str:
     with db.cursor() as cursor:
         cursor = RecordingCursor(cursor)  # keeps the SQL break_down runs, for the page
         try:
-            result = break_down(cursor, dimension, group)
+            result = break_down(cursor, dimension, group, ctx.context.month)  # the run's month, not the model's choice
         except (KeyError, ZeroDivisionError) as e:
             return json.dumps({"error": f"Can't break down {dimension} / {group}: {e!r}"})
         finally:
@@ -48,10 +48,8 @@ class Finding(BaseModel):
     summary: str  # one or two sentences, with the numbers
 
 
-breakdown_analyst = Agent(
-    name="Breakdown Analyst",
-    instructions="""\
-You explain one flagged change in a hospital's Jan 2020 visits. Your task names the group.
+INSTRUCTIONS = """\
+You explain one flagged change in a hospital's {month} visits. Your task names the group.
 
 1. Call break_down once, with the group's dimension and name. It returns the group's totals and
    one row per segment. Segments under 11 patients are left out: never mention or guess them.
@@ -69,7 +67,17 @@ You explain one flagged change in a hospital's Jan 2020 visits. Your task names 
    (e.g. "Emergency visits rose by 96 to 377. Visits by patients 80+ rose by 123, from 34 to 157,
    though they are usually 12% of emergency visits."). A segment's part of the change is its
    change column, never its visits_latest: say "rose by 123", not "account for 157". If none
-   qualifies, say the change is spread evenly.""",
+   qualifies, say the change is spread evenly."""
+
+
+def instructions(ctx: RunContextWrapper[BackgroundAgents], agent: Agent) -> str:
+    """The instructions for the run's month. The SDK calls this at the start of every run."""
+    return INSTRUCTIONS.format(**month_words(ctx.context.month))
+
+
+breakdown_analyst = Agent(
+    name="Breakdown Analyst",
+    instructions=instructions,
     model=STRONG_MODEL,
     model_settings=SETTINGS,
     tools=[break_down_tool],
@@ -77,14 +85,14 @@ You explain one flagged change in a hospital's Jan 2020 visits. Your task names 
 )
 
 
-def task(dimension: str, group: str) -> str:
+def task(dimension: str, group: str, month: str) -> str:
     """A Breakdown Analyst's task: one flagged group. Used here and by the page's /brief."""
-    return f"Explain the Jan 2020 change in {dimension} = {group!r}."
+    return f"Explain the {month_name(month)} change in {dimension} = {group!r}."
 
 
 def start(background: BackgroundAgents, dimension: str, group: str) -> str:
     """Start one Breakdown Analyst in the background. Used by start_breakdown and the evals."""
-    return background.start(breakdown_analyst, task(dimension, group), f"Break down {dimension} / {group}")
+    return background.start(breakdown_analyst, task(dimension, group, background.month), f"Break down {dimension} / {group}")
 
 
 @function_tool

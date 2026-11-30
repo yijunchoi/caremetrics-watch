@@ -20,7 +20,7 @@ key = json.loads((ROOT / "evals" / "planted.json").read_text())
 planted = {(c["dimension"], c["group"]): c for c in key["changes"]}
 latest_month = f"DATE '{key['month']}-01'"
 
-rows = {(r["dimension"], r["group"]): r for r in detect(db)}
+rows = {(r["dimension"], r["group"]): r for r in detect(db, key["month"])}
 
 
 def change_in(filters: dict) -> float:

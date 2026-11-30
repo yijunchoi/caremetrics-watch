@@ -13,12 +13,13 @@ from pydantic import BaseModel
 
 from background import BackgroundAgents
 from charts import add_charts, group_charts
+from detect import month_name, review_months
 from drawer import rows_table
 from guardrails import find_identifiers
 from team import breakdown
 from team.desk import desk
 from team.lead import flagged_changes
-from tools.db import SQL_RUN
+from tools.db import SQL_RUN, db
 from tools.entities import expand, find
 
 load_dotenv()
@@ -80,6 +81,10 @@ class RecordToolCalls(RunHooks):
 
 
 SESSIONS_DB = "conversations.db"
+# The months the page can review, oldest first ('2019-02' to '2020-01'), and the one it opens on
+with db.cursor() as cursor:
+    MONTHS = review_months(cursor)
+LATEST = MONTHS[-1]
 # The background agents of each chat request still running, by session id, for /progress
 RUNNING: dict[str, BackgroundAgents] = {}
 
@@ -89,6 +94,16 @@ app = FastAPI()
 class ChatRequest(BaseModel):
     message: str
     session_id: str | None = None
+    month: str | None = None  # the month under review, e.g. '2020-01'; None: the latest
+
+
+def checked(month: str | None) -> str:
+    """The month to review: the one asked for, if it can be reviewed, or the latest if none."""
+    if month is None:
+        return LATEST
+    if month not in MONTHS:
+        raise HTTPException(404, f"{month!r} can't be reviewed: pick one of {MONTHS[0]} to {MONTHS[-1]}")
+    return month
 
 
 class ChatResponse(BaseModel):
@@ -123,6 +138,7 @@ def evals_results():
 async def chat(request: ChatRequest):
     # A new SQLiteSession on the same file sees the same history.
     session_id = request.session_id or str(uuid.uuid4())
+    month = checked(request.month)
     session = SQLiteSession(session_id, SESSIONS_DB)
     hooks = RecordToolCalls()
 
@@ -133,8 +149,8 @@ async def chat(request: ChatRequest):
         hooks.tool_calls += [call]
         hooks.trace += [{"agent": "Entity matching", "seconds": None, "tool_calls": [{**call, "sql": [], "seconds": None}]}]
 
-    # The run's context: the Lead starts Breakdown Analysts through it.
-    background = BackgroundAgents(hooks)
+    # The run's context: the month every agent works on, and the Lead starts Breakdown Analysts through it.
+    background = BackgroundAgents(hooks, month)
     RUNNING[session_id] = background  # so /progress can say how many analysts are done
     try:
         # Every message starts at the Desk; the session gives it the conversation so far.
@@ -145,7 +161,7 @@ async def chat(request: ChatRequest):
         # The session saved the first turn by itself. Save the later turns too, for follow-up questions.
         await session.add_items(result.to_input_list()[len(first.to_input_list()):])
         # The Lead marks where charts go; code builds them. The session keeps the short markers.
-        response, tool_calls = add_charts(str(result.final_output)), hooks.tool_calls
+        response, tool_calls = add_charts(str(result.final_output), month), hooks.tool_calls
     except OutputGuardrailTripwireTriggered as e:
         # The answer had a patient identifier in it: show why, never the answer itself.
         found = ", ".join(e.guardrail_result.output.output_info["found"])
@@ -168,41 +184,53 @@ def progress(session_id: str):
     return background.progress() if background else {"started": 0, "done": 0}
 
 
+@app.get("/months")
+def months():
+    """The months the header's dropdown offers, newest first, and the one it starts on."""
+    return {"months": [{"month": m, "name": month_name(m)} for m in reversed(MONTHS)], "latest": LATEST}
+
+
 @app.get("/changes")
-def changes():
-    """The flagged groups, for the cards. detect.py only: no model, so it's instant after the first call."""
-    return flagged_changes()
+def changes(month: str | None = None):
+    """The groups flagged in the month, for the cards. detect.py only: no model, so it's instant
+    after the month's first call (flagged_changes keeps each month's answer)."""
+    return flagged_changes(checked(month))
+
+
+def flagged_charts(dimension: str, group: str, month: str) -> list[dict]:
+    """A flagged group's charts. Any other group is a 404, before anything runs or is cached for it."""
+    if not any((c["dimension"], c["group"]) == (dimension, group) for c in flagged_changes(month)):
+        raise HTTPException(404, f"{dimension} / {group} isn't a flagged group in {month}")
+    return group_charts(dimension, group, month)
 
 
 @app.get("/charts")
-def charts(dimension: str, group: str):
+def charts(dimension: str, group: str, month: str | None = None):
     """One flagged group's two charts, so the page can draw them before its analyst finishes."""
-    specs = group_charts(dimension, group)
-    if not specs:
-        raise HTTPException(404, f"{dimension} / {group} isn't a flagged group")
-    return specs
+    return flagged_charts(dimension, group, checked(month))
 
 
-# One Breakdown Analyst run per group, shared by every click on its card
-BRIEFS: dict[tuple[str, str], asyncio.Task] = {}
+# One Breakdown Analyst run per group and month, shared by every click on its card
+BRIEFS: dict[tuple[str, str, str], asyncio.Task] = {}
 
 
-async def run_brief(dimension: str, group: str):
+async def run_brief(dimension: str, group: str, month: str):
     """One Breakdown Analyst on one group. Returns its finding, and its trace for "How this was found"."""
     hooks = RecordToolCalls()
-    result = await Runner.run(breakdown.breakdown_analyst, breakdown.task(dimension, group), hooks=hooks, max_turns=10)
+    # The same context as a chat run, for the month: the analyst starts no agents of its own
+    result = await Runner.run(breakdown.breakdown_analyst, breakdown.task(dimension, group, month),
+                              context=BackgroundAgents(hooks, month), hooks=hooks, max_turns=10)
     return result.final_output, hooks.trace
 
 
 @app.get("/brief")
-async def brief(dimension: str, group: str):
+async def brief(dimension: str, group: str, month: str | None = None):
     """One card's brief: a Breakdown Analyst's finding on that group, and the group's charts."""
-    charts = group_charts(dimension, group)
-    if not charts:  # not a flagged group: don't start an agent on whatever the URL says
-        raise HTTPException(404, f"{dimension} / {group} isn't a flagged group")
-    key = (dimension, group)
+    month = checked(month)
+    charts = flagged_charts(dimension, group, month)  # a 404 for any other group: no agent starts on whatever the URL says
+    key = (dimension, group, month)
     if key not in BRIEFS:
-        BRIEFS[key] = asyncio.create_task(run_brief(dimension, group))
+        BRIEFS[key] = asyncio.create_task(run_brief(dimension, group, month))
     try:
         finding, trace = await BRIEFS[key]
     except Exception as e:

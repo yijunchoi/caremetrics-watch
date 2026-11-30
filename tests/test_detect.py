@@ -5,7 +5,8 @@
 
 import pytest
 
-from detect import SMALLEST_GROUP, break_down, explaining_segments, same_changes
+from detect import (SMALLEST_GROUP, break_down, detect, explaining_segments, month_words, monthly_visits, review_months,
+                    same_changes, z_score_sql)
 from evals.check_detect import MIN_CAUSE_SHARE, change_in, planted, rows
 from tools.db import db
 
@@ -63,3 +64,34 @@ def test_same_change_needs_each_group_to_hold_half_of_the_other():
     }
     # 80+ explains the emergency rise, but emergency is only a third of the 80+ rise: not the same change
     assert frozenset({("visit_type", "emergency"), ("age_band", "80+")}) not in pairs
+
+
+# --- Reviewing another month: the month and the 12 before it, never the months after ---
+
+def test_review_months_are_the_ones_with_12_months_before_them():
+    with db.cursor() as cursor:
+        months = review_months(cursor)
+    assert months[0] == "2019-02" and months[-1] == "2020-01" and len(months) == 12
+
+
+def test_an_earlier_month_uses_no_later_data():
+    with db.cursor() as cursor:
+        rows = {(r["dimension"], r["group"]): r for r in detect(cursor, "2019-12")}
+        trend = monthly_visits(cursor, "visit_type", "emergency", "2019-12")
+        result = break_down(cursor, "visit_type", "emergency", "2019-12")
+    assert trend[-1][0] == "2019-12-01"  # the trend ends at the month under review
+    assert rows[("visit_type", "emergency")]["latest"] == trend[-1][1] == result["latest"]
+    # The changes planted in Jan 2020 don't show up a month early
+    assert all(abs(rows[key]["z"]) < 5 for key in planted if key in rows)
+
+
+def test_month_words_cross_the_new_year():
+    assert month_words("2020-01") == {"month": "Jan 2020", "previous": "Dec 2019", "start": "2020-01-01",
+                                      "next_start": "2020-02-01", "year_before": "2019-01-01"}
+    assert month_words("2019-12")["next_start"] == "2020-01-01"
+
+
+@pytest.mark.parametrize("month", ["2020-1", "2020-01'; DROP TABLE encounters; --", "Jan 2020"])
+def test_a_month_must_look_like_2020_01(month):
+    with pytest.raises(ValueError):
+        z_score_sql("visit_type", month)

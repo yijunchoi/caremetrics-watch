@@ -2,14 +2,15 @@
 
 The Lead marks where charts go with a line like [chart: insurer | Humana]. add_charts() swaps each
 marker for two charts, as ```vega-lite code blocks that the page draws:
-- trend_chart: the group's visits per month, its usual range (mean +- 2 SD), and Jan 2020 marked.
+- trend_chart: the group's visits per month, its usual range (mean +- 2 SD), and the month under review marked.
 - breakdown_chart: the segments that explain the change: their share of the change vs their usual share.
 """
 
 import json
 import re
+from functools import cache
 
-from detect import BASELINE_MONTHS, RED_Z, THRESHOLD, break_down, detect, explaining_segments, monthly_visits
+from detect import BASELINE_MONTHS, RED_Z, THRESHOLD, break_down, detect, explaining_segments, month_name, monthly_visits
 from tools.db import db
 
 SCHEMA = "https://vega.github.io/schema/vega-lite/v5.json"
@@ -38,19 +39,19 @@ def label(dimension: str, value: str) -> str:
     return value
 
 
-def trend_chart(cursor, row: dict) -> dict:
-    """row is one detect() row: its dimension, group, z, and the mean and SD of the 12 months before."""
+def trend_chart(cursor, row: dict, month: str) -> dict:
+    """row is one detect(month) row: its dimension, group, z, and the mean and SD of the 12 months before."""
     # No time zone on the dates: the browser reads them as local midnight on the 1st. With "2020-01-01"
     # alone it reads midnight UTC, which is Dec 31 in New York, and Jan 2020 lands on the Dec side.
     months = [{"month": f"{month}T00:00:00", "visits": visits}
-              for month, visits in monthly_visits(cursor, row["dimension"], row["group"])]
+              for month, visits in monthly_visits(cursor, row["dimension"], row["group"], month)]
     usual_range = {
         "start": months[-BASELINE_MONTHS - 1]["month"],  # the first of the 12 months before
         "end": months[-1]["month"],
         "low": row["mean"] - THRESHOLD * row["sd"],
         "high": row["mean"] + THRESHOLD * row["sd"],
     }
-    latest = {**months[-1], "label": f"Jan 2020: z = {row['z']}"}
+    latest = {**months[-1], "label": f"{month_name(month)}: z = {row['z']}"}
     # A label every 3 months, e.g. "Jan 2020"; every layer shares it, so the axis is drawn once
     axis = {"format": "%b %Y", "tickCount": {"interval": "month", "step": 3}, "labelAngle": -40, "labelOverlap": "greedy"}
     x = {"field": "month", "type": "temporal", "title": None, "axis": axis}
@@ -58,7 +59,7 @@ def trend_chart(cursor, row: dict) -> dict:
     return {
         "$schema": SCHEMA,
         "title": {"text": f"{label(row['dimension'], row['group'])}: visits per month",
-                  "subtitle": f"Shaded: the usual range, mean ± {THRESHOLD:g} SD of the 12 months before Jan 2020"},
+                  "subtitle": f"Shaded: the usual range, mean ± {THRESHOLD:g} SD of the 12 months before {month_name(month)}"},
         "width": "container",
         "height": 180,
         "layer": [
@@ -112,20 +113,23 @@ def breakdown_chart(breakdown: dict) -> dict | None:
     }
 
 
-def group_charts(dimension: str, group: str) -> list[dict]:
-    """A flagged group's charts: its trend, and (if a segment explains it) its breakdown. [] if not flagged."""
+# cache: one group's charts for one month never change (the database is read-only). Don't change the list.
+@cache
+def group_charts(dimension: str, group: str, month: str) -> list[dict]:
+    """A group flagged in month ('2020-01'): its trend, and (if a segment explains it) its breakdown.
+    [] if it isn't flagged that month."""
     with db.cursor() as cursor:  # its own cursor: DuckDB connections aren't thread-safe
-        row = next((r for r in detect(cursor) if r["flagged"] and (r["dimension"], r["group"]) == (dimension, group)), None)
+        row = next((r for r in detect(cursor, month) if r["flagged"] and (r["dimension"], r["group"]) == (dimension, group)), None)
         if not row:
             return []
-        specs = [trend_chart(cursor, row), breakdown_chart(break_down(cursor, dimension, group))]
+        specs = [trend_chart(cursor, row, month), breakdown_chart(break_down(cursor, dimension, group, month))]
     return [spec for spec in specs if spec]
 
 
-def add_charts(markdown: str) -> str:
-    """Swap each [chart: dimension | group] marker for that group's charts (none if it isn't flagged)."""
+def add_charts(markdown: str, month: str) -> str:
+    """Swap each [chart: dimension | group] marker for that group's charts in month (none if it isn't flagged)."""
     # Blank lines around each block, so Markdown sees them even right after a bullet
     return MARKER.sub(
-        lambda marker: "".join(f"\n\n```vega-lite\n{json.dumps(spec)}\n```\n\n" for spec in group_charts(marker[1], marker[2])),
+        lambda marker: "".join(f"\n\n```vega-lite\n{json.dumps(spec)}\n```\n\n" for spec in group_charts(marker[1], marker[2], month)),
         markdown,
     )

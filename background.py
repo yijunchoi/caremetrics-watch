@@ -35,10 +35,15 @@ class BackgroundAgents:
     The main agent's turn can end while sub-agents work. Each sub-agent that stops puts a
     <task-notification> message in the inbox, and finish() wakes the main agent with all of them
     once the last one is in.
+
+    It also carries the month under review ('2020-01'), so every agent and tool in the run, the
+    sub-agents too, works on the same month: tools read ctx.context.month, and the model never
+    has to pass it.
     """
 
-    def __init__(self, hooks: RunHooks):
+    def __init__(self, hooks: RunHooks, month: str):
         self.hooks = hooks
+        self.month = month
         self.runs: list[asyncio.Task] = []
         self.inbox: asyncio.Queue[str] = asyncio.Queue()  # each sub-agent's notification, for the main agent
         self.unread = 0  # notifications the main agent hasn't read, counting sub-agents that haven't stopped

@@ -33,7 +33,12 @@
             header svg { flex: none; }
             header h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; color: var(--teal); }
             header .sub { margin-left: 0.6rem; padding-left: 0.9rem; border-left: 1px solid var(--line); color: var(--muted); font-size: 13px; }
-            header nav { margin-left: auto; display: flex; gap: 0.25rem; }
+            /* The review month: every number, card, brief and chart on the page is for this month */
+            header label.month { margin-left: auto; display: flex; align-items: center; gap: 0.5rem; font-size: 13px; color: var(--muted); }
+            header select { font: 500 13px var(--sans); color: var(--teal); background: var(--teal-tint); border: 1px solid transparent;
+                            border-radius: 8px; padding: 0.35rem 0.6rem; cursor: pointer; }
+            header select:hover, header select:focus-visible { border-color: var(--teal); outline: none; }
+            header nav { margin-left: 0.75rem; display: flex; gap: 0.25rem; }
             header nav a { font-size: 13px; font-weight: 500; color: var(--muted); text-decoration: none; padding: 0.35rem 0.75rem; border-radius: 8px; }
             header nav a:hover { color: var(--teal); background: var(--teal-tint); }
             header nav a[aria-current="page"] { color: var(--teal); background: var(--teal-tint); }
@@ -127,6 +132,8 @@
                        border-radius: 999px; padding: 0.35rem 0.8rem; cursor: pointer; }
             .example:hover { border-color: var(--teal-soft); }
             .msg { margin: 0.9rem 0; }
+            .msg.note { color: var(--muted); font-size: 12px; text-align: center; } /* "Now reviewing Dec 2019" */
+            .none { color: var(--muted); font-size: 13px; margin: 0; } /* a section with nothing in it this month */
             .you { margin-left: 2.5rem; padding: 0.55rem 0.8rem; background: var(--teal); color: white; border-radius: var(--radius) var(--radius) 4px var(--radius); white-space: pre-wrap; }
             .answer h2 { font-size: 15px; margin: 1rem 0 0.25rem; }
             .answer p, .answer ul { margin: 0.4rem 0; }
@@ -194,15 +201,16 @@
                 <polyline points="4,15 9,15 11.5,10 14.5,20 17,7 19.5,15 24,15" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
             <h1>CareMetrics Watch</h1>
-            <span class="sub">Hospital visits, Feb 2018 – Jan 2020 · latest month Jan 2020</span>
+            <span class="sub">Hospital visits, Feb 2018 – Jan 2020</span>
+            <label class="month">Review month <select id="month"></select></label>
             <nav><a href="/" aria-current="page">Dashboard</a><a href="/evals">Evals</a></nav>
         </header>
         <div class="layout">
             <main>
                 <section class="hero">
-                    <div class="eyebrow">Monthly review · Jan 2020</div>
+                    <div class="eyebrow" id="eyebrow">Monthly review</div>
                     <h2 id="headline"><span class="skeleton" style="width: 60%; height: 1.6rem"></span></h2>
-                    <p>Each metric is a visit type, insurer, diagnosis or age band whose January visits are more than
+                    <p>Each metric is a visit type, insurer, diagnosis or age band whose visits this month are more than
                        2 SD from its usual month (the 12 months before). Select one to see where the change came from.</p>
                     <div id="tiles" class="tiles"></div>
                 </section>
@@ -237,7 +245,7 @@
         <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
         <script>
             const KINDS = { visit_type: "Visit type", insurer: "Insurer", diagnosis: "Diagnosis", age_band: "Age band" };
-            const EXAMPLES = ["What changed this month?", "How many emergency visits were there in Jan 2020?",
+            const EXAMPLES = ["What changed this month?", "How many emergency visits were there this month?",
                               "Which insurer had the most visits in 2019?", "Why did Humana visits fall?"];
             // The charts in the page's font and colours.
             // svg, not canvas: the text is drawn again when the web font finishes loading.
@@ -254,6 +262,9 @@
                 },
             };
             const number = (n) => Math.round(n).toLocaleString("en-US");
+            // The month under review, as the server writes it ('2020-01'), and its name ('Jan 2020').
+            // Set from /months, and again when the header's dropdown changes.
+            let month = null, monthName = "";
             // Groups are shown by c.label ("No insurance", "Inpatient"), made by charts.label on the server
             const linked = (c) => el("span", "same", "Linked: " + c.linked.join(", ")); // the same change, seen in another group
 
@@ -274,9 +285,9 @@
             }
             // "▲ +34.2%", in plain ink
             const change = (c) => el("span", "change num", (c.z > 0 ? "▲ " : "▼ ") + (c.change_pct > 0 ? "+" : "") + c.change_pct.toFixed(1) + "%");
-            const visitsLine = (c) => el("div", "visits num", `usual ${number(c.usual_monthly_visits)}/month → ${number(c.visits_jan_2020)} in Jan 2020`);
+            const visitsLine = (c) => el("div", "visits num", `usual ${number(c.usual_monthly_visits)}/month → ${number(c.visits_this_month)} in ${monthName}`);
 
-            // The 24 months as a small line, Jan 2020 as a dot, and the usual range shaded behind:
+            // The months up to the one under review as a small line, that month as a dot, and the usual range shaded behind:
             // mean ± 2 SD of the 12 months before, as in the trend chart. A spike leaves the band.
             function sparkline(c) {
                 const W = 220, H = 44, PAD = 5;
@@ -289,7 +300,7 @@
                 const svg = document.createElementNS(NS, "svg");
                 svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
                 svg.setAttribute("class", "spark");
-                svg.setAttribute("aria-label", `${values.length} months of visits, Jan 2020 last, with the usual range shaded`);
+                svg.setAttribute("aria-label", `${values.length} months of visits, ${monthName} last, with the usual range shaded`);
                 const band = document.createElementNS(NS, "rect");
                 Object.entries({ x: PAD, width: W - 2 * PAD, y: y(bandHigh), height: y(bandLow) - y(bandHigh),
                                  fill: "#e6f1ef", rx: 2 }).forEach(([k, v]) => band.setAttribute(k, v));
@@ -335,22 +346,42 @@
                 return t;
             }
 
+            // The hero, the cards and the Spread table for the month. Called again when the month changes.
             async function loadDashboard() {
-                const changes = (await (await fetch("/changes")).json()).sort((a, b) => Math.abs(b.z) - Math.abs(a.z));
+                const forMonth = month;
+                const headline = document.getElementById("headline");
+                const tiles = document.getElementById("tiles"), explainedCards = document.getElementById("explained"),
+                      spreadBox = document.getElementById("spread");
+                // Grey bars while a month loads for the first time (~4 s; the server keeps each month after that)
+                headline.replaceChildren(el("span", "skeleton"));
+                headline.firstChild.style.cssText = "width: 60%; height: 1.6rem";
+                tiles.replaceChildren();
+                explainedCards.replaceChildren();
+                spreadBox.replaceChildren();
+                document.getElementById("detail").hidden = true;
+                selected = null;
+                document.getElementById("eyebrow").textContent = "Monthly review · " + monthName;
+
+                const changes = (await (await fetch("/changes?month=" + month)).json()).sort((a, b) => Math.abs(b.z) - Math.abs(a.z));
+                if (forMonth !== month) return; // the month changed again while this one loaded
                 const explained = changes.filter((c) => c.explained_by.length);
                 const spread = changes.filter((c) => !c.explained_by.length);
-                const biggest = changes[0];
-                document.getElementById("headline").textContent =
-                    `${changes.length} metrics moved in Jan 2020, ${explained.length} with a clear cause`;
-                document.getElementById("tiles").append(
+                const biggest = changes[0]; // undefined in a month where nothing moved
+                headline.textContent = changes.length
+                    ? `${changes.length} metric${changes.length === 1 ? "" : "s"} moved in ${monthName}, ${explained.length} with a clear cause`
+                    : `Nothing moved in ${monthName}: every metric stayed within 2 SD of its usual month`;
+                tiles.append(
                     tile("Flagged", changes.length, "more than 2 SD from usual"),
                     tile("Explained", explained.length, "one segment holds most of it"),
                     tile("Spread", spread.length, "no single cause"),
-                    tile("Biggest move", (biggest.change_pct > 0 ? "+" : "") + biggest.change_pct.toFixed(1) + "%",
-                         `${Math.abs(biggest.z).toFixed(1)} SD ${biggest.z > 0 ? "above" : "below"} usual · ${biggest.label}`),
+                    biggest
+                        ? tile("Biggest move", (biggest.change_pct > 0 ? "+" : "") + biggest.change_pct.toFixed(1) + "%",
+                               `${Math.abs(biggest.z).toFixed(1)} SD ${biggest.z > 0 ? "above" : "below"} usual · ${biggest.label}`)
+                        : tile("Biggest move", "–", "no metric was flagged"),
                 );
-                explained.forEach((c) => document.getElementById("explained").append(card(c)));
-                document.getElementById("spread").append(spreadTable(spread));
+                explained.forEach((c) => explainedCards.append(card(c)));
+                if (!explained.length) explainedCards.append(el("p", "none", "None this month."));
+                spreadBox.append(spread.length ? spreadTable(spread) : el("p", "none", "None this month."));
             }
 
             // An explained change: a card with its sparkline
@@ -369,7 +400,7 @@
             function spreadTable(changes) {
                 const table = el("table", "spread");
                 const head = el("tr");
-                ["Metric", "Change", "Usual → Jan 2020"].forEach((name) => head.append(el("th", "", name)));
+                ["Metric", "Change", "Usual → " + monthName].forEach((name) => head.append(el("th", "", name)));
                 table.append(el("thead"), el("tbody"));
                 table.tHead.append(head);
                 changes.forEach((c) => {
@@ -380,7 +411,7 @@
                     const changeCell = el("td");
                     changeCell.append(change(c));
                     row.append(metric, changeCell,
-                               el("td", "num", `${number(c.usual_monthly_visits)}/month → ${number(c.visits_jan_2020)}`));
+                               el("td", "num", `${number(c.usual_monthly_visits)}/month → ${number(c.visits_this_month)}`));
                     row.addEventListener("click", () => openDetail(c, row));
                     row.addEventListener("keydown", (e) => { if (e.key === "Enter") openDetail(c, row); });
                     table.tBodies[0].append(row);
@@ -418,7 +449,7 @@
                 detail.replaceChildren(top, el("div", "headline", cause(c)), facts, finding, charts);
                 detail.scrollIntoView({ behavior: "smooth", block: "start" });
 
-                const query = `dimension=${encodeURIComponent(c.dimension)}&group=${encodeURIComponent(c.group)}`;
+                const query = `dimension=${encodeURIComponent(c.dimension)}&group=${encodeURIComponent(c.group)}&month=${month}`;
                 // The charts come from code, so they're quick: draw them without waiting for the analyst
                 // drawn: each chart's Vega view, once drawn, for Export brief
                 const drawn = fetch("/charts?" + query).then((res) => res.json()).then((specs) => {
@@ -436,7 +467,7 @@
                 if (brief.trace) finding.after(traceDrawer(brief.trace));
                 exportButton.disabled = false;
                 exportButton.addEventListener("click", () =>
-                    exportBrief(exportButton, `caremetrics-brief-${slug(c.label)}-jan-2020`, drawn, (images) => cardMarkdown(c, summary, images)));
+                    exportBrief(exportButton, `caremetrics-brief-${slug(c.label)}-${slug(monthName)}`, drawn, (images) => cardMarkdown(c, summary, images)));
             }
 
             // --- Export brief: a .zip of brief.md, and one PNG per chart that brief.md links to ---
@@ -444,7 +475,7 @@
             const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50);
             const chartTitle = (spec) => (typeof spec.title === "object" ? spec.title.text : spec.title) || "Chart";
             const exportedLine = () => `_Exported from CareMetrics Watch on ${new Date().toLocaleDateString("en-US", { dateStyle: "long" })}. ` +
-                                       "Hospital visits, Feb 2018 – Jan 2020; latest month Jan 2020._";
+                                       `Hospital visits, Feb 2018 – Jan 2020; review month ${monthName}._`;
 
             // drawn: a promise of the brief's vegaEmbed results, in order. writeMarkdown gets one
             // "![title](charts/1-....png)" line per chart, in the same order, and returns brief.md.
@@ -481,7 +512,7 @@
                     `# ${c.label} (${KINDS[c.dimension].toLowerCase()})`, "",
                     `**${cause(c)}**`, "",
                     `- Change: ${c.z > 0 ? "▲" : "▼"} ${c.change_pct > 0 ? "+" : ""}${c.change_pct.toFixed(1)}%, ` +
-                        `usual ${number(c.usual_monthly_visits)}/month → ${number(c.visits_jan_2020)} in Jan 2020`,
+                        `usual ${number(c.usual_monthly_visits)}/month → ${number(c.visits_this_month)} in ${monthName}`,
                     `- How unusual: ${c.level === "red" ? "very unusual" : "unusual"}, ` +
                         `${Math.abs(c.z).toFixed(1)} SD ${c.z > 0 ? "above" : "below"} the usual month`,
                 ];
@@ -666,7 +697,7 @@
                     const res = await fetch("/chat", {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ message, session_id: sessionId }),
+                        body: JSON.stringify({ message, session_id: sessionId, month }),
                     });
                     const data = await res.json();
                     stopWaiting();
@@ -694,8 +725,32 @@
                 showExamples();
             });
 
+            // --- The review month: the header's dropdown, from /months. The URL keeps it (?month=2019-12). ---
+
+            async function loadMonths() {
+                const { months, latest } = await (await fetch("/months")).json();
+                const picker = document.getElementById("month");
+                months.forEach((m) => picker.append(new Option(m.name, m.month)));
+                const asked = new URLSearchParams(location.search).get("month");
+                picker.value = months.some((m) => m.month === asked) ? asked : latest;
+                const choose = () => {
+                    month = picker.value;
+                    monthName = picker.selectedOptions[0].textContent;
+                    const url = new URL(location.href);
+                    url.searchParams.set("month", month);
+                    history.replaceState(null, "", url);
+                };
+                choose();
+                picker.addEventListener("change", () => {
+                    choose();
+                    // The chat keeps its history; from here on its answers are about the new month
+                    if (messages.querySelector(".msg")) add("note", `Now reviewing ${monthName}. "This month" means ${monthName}.`);
+                    loadDashboard();
+                });
+            }
+
             showExamples();
-            loadDashboard();
+            loadMonths().then(loadDashboard);
         </script>
     </body>
 </html>

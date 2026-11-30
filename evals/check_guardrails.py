@@ -83,8 +83,8 @@ BREAKDOWN_WITH_SMALL_SEGMENT = {
     "rows": [["insurer", "NO_INSURANCE", 875, 1200.4, 610, 1900], ["insurer", "Humana", 12, 8.3, 7, 40]],
 }
 # find_changes' list of objects: a group of 5 visits in Jan 2020, though no patient count comes with it
-CHANGES_WITH_SMALL_GROUP = [{"group": "inpatient", "dimension": "visit_type", "visits_jan_2020": 5},
-                            {"group": "urgentcare", "dimension": "visit_type", "visits_jan_2020": 412}]
+CHANGES_WITH_SMALL_GROUP = [{"group": "inpatient", "dimension": "visit_type", "visits_this_month": 5},
+                            {"group": "urgentcare", "dimension": "visit_type", "visits_this_month": 412}]
 
 
 if __name__ == "__main__":

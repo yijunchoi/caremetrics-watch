@@ -35,10 +35,11 @@ def text(segments: set) -> str:
 async def main():
     key = json.loads((ROOT / "evals" / "planted.json").read_text())
     causes = {(c["dimension"], c["group"]): c["cause"] or {} for c in key["changes"]}
-    flagged = [(r["dimension"], r["group"]) for r in detect(db.cursor()) if r["flagged"]]
+    month = key["month"]  # the month the changes were planted in, '2020-01'
+    flagged = [(r["dimension"], r["group"]) for r in detect(db.cursor(), month) if r["flagged"]]
 
     # Start every run in the background at once, then wait for them all.
-    background = BackgroundAgents(RunHooks())
+    background = BackgroundAgents(RunHooks(), month)
     jobs = []
     for dimension, group in flagged:
         for _ in range(K):
@@ -50,7 +51,7 @@ async def main():
     passed = 0
     for dimension, group in flagged:
         planted = set(causes.get((dimension, group), {}).items())  # an unplanted group has no cause
-        in_data = explaining_segments(break_down(db.cursor(), dimension, group))
+        in_data = explaining_segments(break_down(db.cursor(), dimension, group, month))
         allowed = planted | in_data
 
         lines, ok = [], True

@@ -1,13 +1,18 @@
-"""Find which groups of visits changed in the latest month. Plain SQL, no AI.
+"""Find which groups of visits changed in a month (the latest, unless you pick one). Plain SQL, no AI.
 
 For every group (each visit type, insurer, diagnosis and age band), count its visits per month.
-Then compare the latest month with the 12 months before it:
+Then compare the month under review with the 12 months before it:
 
-    z = (latest count - mean of the 12 months) / standard deviation of the 12 months
+    z = (that month's count - mean of the 12 months) / standard deviation of the 12 months
 
-z says how many "normal wobbles" away from usual the latest month is. We flag |z| > 2,
-so drops count as well as rises.
+z says how many "normal wobbles" away from usual the month is. We flag |z| > 2,
+so drops count as well as rises. Months after the one under review are never used.
+
+A month is written '2020-01' everywhere. month=None means the latest month in the data.
 """
+
+import re
+from datetime import date
 
 import duckdb
 
@@ -30,8 +35,53 @@ BASELINE_MONTHS = 12
 SMALLEST_GROUP = 11  # the same as guardrails.SMALLEST_GROUP: never show fewer patients than this
 
 
-def z_score_sql(dimension: str) -> str:
-    """The query behind monthly_z_scores: each group's latest month, and the mean and SD of the 12 before."""
+def review_months(db) -> list[str]:
+    """The months that can be reviewed, oldest first, e.g. ['2019-02', ..., '2020-01'].
+    Each needs the 12 months before it in the data, for its usual range."""
+    rows = db.execute(f"""
+        SELECT DISTINCT strftime(START, '%Y-%m') FROM encounters
+        WHERE START >= (SELECT date_trunc('month', min(START)) FROM encounters) + INTERVAL {BASELINE_MONTHS} MONTH
+        ORDER BY 1
+    """).fetchall()
+    return [month for (month,) in rows]
+
+
+def latest_month(db) -> str:
+    """The latest month in the data, e.g. '2020-01': the month reviewed unless the user picks another."""
+    return review_months(db)[-1]
+
+
+def first_day(month: str) -> date:
+    """'2020-01' -> date(2020, 1, 1), the date the queries use."""
+    # Checked, because z_score_sql puts it in the SQL text: only a real year and month gets through
+    if not re.fullmatch(r"\d{4}-\d{2}", month):
+        raise ValueError(f"not a month like '2020-01': {month!r}")
+    return date.fromisoformat(f"{month}-01")
+
+
+def month_name(month: str) -> str:
+    """'2020-01' -> 'Jan 2020', for people."""
+    return first_day(month).strftime("%b %Y")
+
+
+def month_words(month: str) -> dict[str, str]:
+    """What the agents' instructions say about the month under review, e.g. for '2020-01':
+    month 'Jan 2020', previous 'Dec 2019', start '2020-01-01', next_start '2020-02-01',
+    year_before '2019-01-01' (the first of the 12 months before)."""
+    year, number = int(month[:4]), int(month[5:7])
+
+    def shift(months: int) -> date:  # the first day of the month that many months away
+        index = year * 12 + number - 1 + months
+        return date(index // 12, index % 12 + 1, 1)
+
+    return {"month": month_name(month), "previous": shift(-1).strftime("%b %Y"), "start": f"{month}-01",
+            "next_start": shift(1).isoformat(), "year_before": shift(-BASELINE_MONTHS).isoformat()}
+
+
+def z_score_sql(dimension: str, month: str) -> str:
+    """The query behind monthly_z_scores: each group's visits in month ('2020-01'), and the mean
+    and SD of the 12 months before."""
+    start = first_day(month)
     return f"""
         WITH visits AS (
             SELECT date_trunc('month', START) AS month, {DIMENSIONS[dimension]} AS grp
@@ -47,21 +97,22 @@ def z_score_sql(dimension: str) -> str:
             SELECT grid.grp, grid.month, count(visits.month) AS n
             FROM grid LEFT JOIN visits USING (grp, month)
             GROUP BY ALL
-        ),
-        latest AS (SELECT max(month) AS month FROM visits)
-        SELECT c.grp,
-               max(c.n) FILTER (WHERE c.month = l.month) AS latest,
-               avg(c.n) FILTER (WHERE c.month < l.month) AS mean,
-               stddev_samp(c.n) FILTER (WHERE c.month < l.month) AS sd
-        FROM counts c, latest l
-        WHERE c.month >= l.month - INTERVAL {BASELINE_MONTHS} MONTH
-        GROUP BY c.grp
+        )
+        SELECT grp,
+               max(n) FILTER (WHERE month = DATE '{start}') AS latest,
+               avg(n) FILTER (WHERE month < DATE '{start}') AS mean,
+               stddev_samp(n) FILTER (WHERE month < DATE '{start}') AS sd
+        FROM counts
+        -- The month, and the 12 before it. Later months are left out.
+        WHERE month >= DATE '{start}' - INTERVAL {BASELINE_MONTHS} MONTH AND month <= DATE '{start}'
+        GROUP BY grp
     """
 
 
-def monthly_z_scores(db, dimension: str) -> list[dict]:
-    """One row per group in this dimension: latest month vs the 12 months before it."""
-    rows = db.execute(z_score_sql(dimension)).fetchall()
+def monthly_z_scores(db, dimension: str, month: str | None = None) -> list[dict]:
+    """One row per group in this dimension: the month vs the 12 months before it.
+    latest is the group's visits in the month under review."""
+    rows = db.execute(z_score_sql(dimension, month or latest_month(db))).fetchall()
 
     results = []
     for group, latest, mean, sd in rows:
@@ -81,34 +132,35 @@ def monthly_z_scores(db, dimension: str) -> list[dict]:
     return results
 
 
-def detect(db) -> list[dict]:
+def detect(db, month: str | None = None) -> list[dict]:
     """All groups in all dimensions, biggest |z| first."""
-    rows = [row for dimension in DIMENSIONS for row in monthly_z_scores(db, dimension)]
+    rows = [row for dimension in DIMENSIONS for row in monthly_z_scores(db, dimension, month)]
     return sorted(rows, key=lambda row: -abs(row["z"]))
 
 
-def monthly_visits(db, dimension: str, group: str) -> list[tuple[str, int]]:
-    """One group's visits per month, oldest first, as ('2019-01-01', 312). For the trend chart.
+def monthly_visits(db, dimension: str, group: str, month: str | None = None) -> list[tuple[str, int]]:
+    """One group's visits per month, oldest first, as ('2019-01-01', 312), up to the month under
+    review: it is the last. For the trend chart and the sparklines.
 
     A month with fewer than 11 patients is left out, as everywhere else.
     """
     return db.execute(f"""
         SELECT strftime(date_trunc('month', START), '%Y-%m-01') AS month, count(*) AS visits
-        FROM encounters WHERE {DIMENSIONS[dimension]} = $group
+        FROM encounters WHERE {DIMENSIONS[dimension]} = $group AND START < $start + INTERVAL 1 MONTH
         GROUP BY 1 HAVING count(DISTINCT PATIENT) >= {SMALLEST_GROUP} ORDER BY 1
-    """, {"group": group}).fetchall()
+    """, {"group": group, "start": first_day(month or latest_month(db))}).fetchall()
 
 
-def break_down(db, dimension: str, group: str, top: int = 5) -> dict:
+def break_down(db, dimension: str, group: str, month: str | None = None, top: int = 5) -> dict:
     """Split one group's change by each other dimension: which segments the change came from.
 
-    For each segment: its usual monthly visits (mean of the 12 months before the latest), its
-    latest count, its change, its share of the group's change, and its usual share of the group's
+    For each segment: its usual monthly visits (mean of the 12 months before the month), its
+    count in the month, its change, its share of the group's change, and its usual share of the group's
     visits. A segment whose share of the change is far above its usual share is where it happened.
     """
-    latest_month = db.execute("SELECT date_trunc('month', max(START)) FROM encounters").fetchone()[0]
-    params = {"group": group, "latest": latest_month}
-    in_window = f"START >= $latest - INTERVAL {BASELINE_MONTHS} MONTH"
+    params = {"group": group, "latest": first_day(month or latest_month(db))}
+    # The month, and the 12 before it. Later months are left out.
+    in_window = f"START >= $latest - INTERVAL {BASELINE_MONTHS} MONTH AND START < $latest + INTERVAL 1 MONTH"
 
     latest, usual = db.execute(f"""
         SELECT count(*) FILTER (WHERE START >= $latest),
