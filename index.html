@@ -53,7 +53,9 @@
             .section-head h3 { margin: 0; font-size: 16px; font-weight: 600; }
             .section-head span { color: var(--muted); font-size: 13px; }
             .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 1rem; }
-            .card { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer;
+            /* A flex column from the top: a button centres its content by default, and the grid makes every
+               card in a row as tall as the tallest, so cards without a Linked tag would sit lower */
+            .card { display: flex; flex-direction: column; justify-content: flex-start; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer;
                     background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
                     box-shadow: var(--shadow); padding: 0.95rem 1rem 0.85rem; transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s; }
             .card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lift); }
@@ -309,7 +311,8 @@
                     tile("Flagged", changes.length, "more than 2 SD from usual"),
                     tile("Explained", explained.length, "one segment holds most of it"),
                     tile("Spread", spread.length, "no single cause"),
-                    tile("Biggest |z|", Math.abs(biggest.z).toFixed(1) + " SD", `${biggest.label} · ${KINDS[biggest.dimension].toLowerCase()}`),
+                    tile("Biggest move", Math.abs(biggest.z).toFixed(1) + " SD",
+                         `${Math.abs(biggest.z).toFixed(1)} SD ${biggest.z > 0 ? "above" : "below"} usual · ${biggest.label}`),
                 );
                 explained.forEach((c) => document.getElementById("explained").append(card(c)));
                 document.getElementById("spread").append(spreadTable(spread));
@@ -340,7 +343,7 @@
                     const metric = el("td");
                     metric.append(el("span", "name", c.label), el("span", "kind", KINDS[c.dimension]));
                     const changeCell = el("td");
-                    changeCell.append(change(c), badge(c));
+                    changeCell.append(change(c));
                     row.append(metric, changeCell,
                                el("td", "num", `${number(c.usual_monthly_visits)}/month → ${number(c.visits_jan_2020)}`));
                     row.addEventListener("click", () => openDetail(c, row));
