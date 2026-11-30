@@ -92,6 +92,9 @@ def breakdown_chart(breakdown: dict) -> dict | None:
          "sort": {"field": "share_of_change", "order": "descending"}}
     # Few ticks, and any label that would overlap another is dropped: the chart is often half the page wide
     x_axis = {"tickCount": 4, "labelOverlap": "greedy", "labelFlush": True}
+    x = {"type": "quantitative", "title": "% of the change", "axis": x_axis}
+    # Both layers give the same x axis, so Vega-Lite merges them into one. (If one layer
+    # says "axis": None, the merged axis is dropped and the chart has no x axis at all.)
     return {
         "$schema": SCHEMA,
         "title": {"text": f"{label(breakdown['dimension'], breakdown['group'])}: where the change came from",
@@ -100,11 +103,11 @@ def breakdown_chart(breakdown: dict) -> dict | None:
         "data": {"values": rows},
         "layer": [
             {"mark": "bar",
-             "encoding": {"y": y, "x": {"field": "share_of_change", "type": "quantitative", "title": "% of the change", "axis": x_axis},
+             "encoding": {"y": y, "x": {**x, "field": "share_of_change"},
                           "color": {"field": "dimension", "type": "nominal", "title": None,
                                     "scale": {"range": [TEAL, SOFT_TEAL, PALE_TEAL]}}}},
             {"mark": {"type": "tick", "color": INK, "thickness": 2},
-             "encoding": {"y": y, "x": {"field": "usual_share", "type": "quantitative", "axis": None}}},  # one x axis: the bars'
+             "encoding": {"y": y, "x": {**x, "field": "usual_share"}}},
         ],
     }
 
