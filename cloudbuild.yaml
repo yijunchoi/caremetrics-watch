@@ -1,0 +1,61 @@
+# Build and deploy to Cloud Run on every push to main. The trigger
+# (cloudrun-caremetrics-watch-git-..., europe-west1) runs this file and sets the
+# $_ substitutions: the service name, the Artifact Registry repository, the region,
+# and the start command.
+#
+# Only this build's image is pushed, as two tags: the commit ($COMMIT_SHA) and latest.
+# Nothing is pulled first, so a build doesn't get slower as old images pile up.
+# Old images are deleted by the repository's cleanup policy (cleanup-policy.json).
+
+steps:
+  # Buildpacks turn the source into an image, in this machine's Docker
+  - id: Buildpack
+    name: gcr.io/k8s-skaffold/pack
+    entrypoint: pack
+    env:
+      - GOOGLE_ENTRYPOINT=$_ENTRYPOINT
+    args:
+      - build
+      - $_AR_HOSTNAME/$_AR_PROJECT_ID/$_AR_REPOSITORY/$REPO_NAME/$_SERVICE_NAME:$COMMIT_SHA
+      - --tag=$_AR_HOSTNAME/$_AR_PROJECT_ID/$_AR_REPOSITORY/$REPO_NAME/$_SERVICE_NAME:latest
+      - --builder=gcr.io/buildpacks/builder:latest
+      - --network=cloudbuild
+      - --path=.
+      - --env=GOOGLE_ENTRYPOINT
+
+  # Push this build's two tags, before the deploy needs them
+  - id: Push commit tag
+    name: gcr.io/cloud-builders/docker
+    args: [push, $_AR_HOSTNAME/$_AR_PROJECT_ID/$_AR_REPOSITORY/$REPO_NAME/$_SERVICE_NAME:$COMMIT_SHA]
+  - id: Push latest tag
+    name: gcr.io/cloud-builders/docker
+    args: [push, $_AR_HOSTNAME/$_AR_PROJECT_ID/$_AR_REPOSITORY/$REPO_NAME/$_SERVICE_NAME:latest]
+
+  # Point the service at the new image
+  - id: Deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - services
+      - update
+      - $_SERVICE_NAME
+      - --image=$_AR_HOSTNAME/$_AR_PROJECT_ID/$_AR_REPOSITORY/$REPO_NAME/$_SERVICE_NAME:$COMMIT_SHA
+      - --update-labels=managed-by=gcp-cloud-build-deploy-cloud-run,gcb-trigger-id=$_TRIGGER_ID,gcb-trigger-region=$LOCATION,commit-sha=$COMMIT_SHA,gcb-build-id=$BUILD_ID
+      - --region=$_DEPLOY_REGION
+      - --quiet
+
+# Listed so Cloud Build records them with the build and writes their provenance (VERIFIED
+# below). They are already pushed by then, so this pushes nothing new.
+images:
+  - $_AR_HOSTNAME/$_AR_PROJECT_ID/$_AR_REPOSITORY/$REPO_NAME/$_SERVICE_NAME:$COMMIT_SHA
+  - $_AR_HOSTNAME/$_AR_PROJECT_ID/$_AR_REPOSITORY/$REPO_NAME/$_SERVICE_NAME:latest
+
+options:
+  requestedVerifyOption: VERIFIED
+  substitutionOption: ALLOW_LOOSE
+  logging: CLOUD_LOGGING_ONLY
+
+tags:
+  - gcp-cloud-build-deploy-cloud-run
+  - caremetrics-watch-git
