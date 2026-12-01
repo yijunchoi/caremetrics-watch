@@ -5,7 +5,13 @@
 #
 # Only this build's image is pushed, as two tags: the commit ($COMMIT_SHA) and latest.
 # Nothing is pulled first, so a build doesn't get slower as old images pile up.
-# Old images are deleted by the repository's cleanup policy (cleanup-policy.json).
+# Old images are deleted by the repository's cleanup policy (cleanup-policy.json): it keeps
+# this service's 5 most recent images and deletes the rest. Each build leaves 3 versions in
+# the repository (the image, with both tags, and 2 provenance records from VERIFIED), so
+# "5 images" is keepCount 15. It only touches this service's package: the repository is
+# shared with other services. To change it, edit the file and run:
+#   gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy \
+#       --location=europe-west1 --policy=cleanup-policy.json --no-dry-run
 
 steps:
   # Buildpacks turn the source into an image, in this machine's Docker

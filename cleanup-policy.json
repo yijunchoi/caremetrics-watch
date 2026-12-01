@@ -1,0 +1,27 @@
+[
+  {
+    "name": "keep-latest-tag",
+    "action": {"type": "Keep"},
+    "condition": {
+      "tagState": "tagged",
+      "tagPrefixes": ["latest"],
+      "packageNamePrefixes": ["yijunchoi-caremetrics-watch/caremetrics-watch-git"]
+    }
+  },
+  {
+    "name": "keep-5-most-recent-images",
+    "action": {"type": "Keep"},
+    "mostRecentVersions": {
+      "packageNamePrefixes": ["yijunchoi-caremetrics-watch/caremetrics-watch-git"],
+      "keepCount": 15
+    }
+  },
+  {
+    "name": "delete-older-caremetrics-images",
+    "action": {"type": "Delete"},
+    "condition": {
+      "tagState": "any",
+      "packageNamePrefixes": ["yijunchoi-caremetrics-watch/caremetrics-watch-git"]
+    }
+  }
+]
