@@ -406,7 +406,9 @@
                 if (forMonth !== month) return; // the month changed again while this one loaded
                 const explained = changes.filter((c) => c.explained_by.length);
                 const spread = changes.filter((c) => !c.explained_by.length);
-                const biggest = changes[0]; // undefined in a month where nothing moved
+                // The most unusual change: the largest |z| (changes is sorted by it), not the largest %.
+                // Undefined in a month where nothing moved.
+                const mostUnusual = changes[0];
                 headline.textContent = changes.length
                     ? `${changes.length} metric${changes.length === 1 ? "" : "s"} moved in ${monthName}, ${explained.length} with a clear cause`
                     : `Nothing moved in ${monthName}: every metric stayed within 2 SD of its usual month`;
@@ -414,10 +416,10 @@
                     tile("Flagged", changes.length, "more than 2 SD from usual"),
                     tile("Explained", explained.length, "one segment holds most of it"),
                     tile("Spread", spread.length, "no single cause"),
-                    biggest
-                        ? tile("Biggest move", (biggest.change_pct > 0 ? "+" : "") + biggest.change_pct.toFixed(1) + "%",
-                               `${Math.abs(biggest.z).toFixed(1)} SD ${biggest.z > 0 ? "above" : "below"} usual · ${biggest.label}`)
-                        : tile("Biggest move", "–", "no metric was flagged"),
+                    mostUnusual
+                        ? tile("Most unusual change", (mostUnusual.change_pct > 0 ? "+" : "") + mostUnusual.change_pct.toFixed(1) + "%",
+                               `${Math.abs(mostUnusual.z).toFixed(1)} SD ${mostUnusual.z > 0 ? "above" : "below"} usual · ${mostUnusual.label}`)
+                        : tile("Most unusual change", "–", "no metric was flagged"),
                 );
                 explained.forEach((c) => explainedCards.append(card(c)));
                 if (!explained.length) explainedCards.append(el("p", "none", "None this month."));
