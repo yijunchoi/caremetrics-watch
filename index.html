@@ -44,6 +44,9 @@
                             background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%230b5d5e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 0.85rem center;
                             transition: background-color 0.15s, box-shadow 0.15s; }
             header select:hover { background-color: var(--teal-tint); }
+            /* The open list: months in plain weight, and the note under them small and grey */
+            header select option { font-weight: 500; color: var(--ink); }
+            header select option.note { font-size: 12px; font-style: italic; color: var(--muted); }
             header select:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--teal-tint), 0 0 0 5px var(--teal); }
             /* On a first visit the dropdown pulses once, so people notice it */
             .month-picker.pulse { animation: pulse 1.6s ease-out 0.4s 1; }
@@ -768,6 +771,13 @@
                 const { months, latest } = await (await fetch("/months")).json();
                 const picker = document.getElementById("month");
                 months.forEach((m) => picker.append(new Option(m.name, m.month)));
+                // A note at the bottom of the list, under the earliest month. Disabled: it can't be picked.
+                const NOTE = "Earlier months need 12 months of history to compare against.";
+                const note = new Option(NOTE, "");
+                note.disabled = true;
+                note.className = "note";
+                picker.append(note);
+                picker.title = NOTE;
                 const asked = new URLSearchParams(location.search).get("month");
                 picker.value = months.some((m) => m.month === asked) ? asked : latest;
                 const choose = () => {
