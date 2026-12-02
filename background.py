@@ -39,6 +39,10 @@ class BackgroundAgents:
     It also carries the month under review ('2020-01'), so every agent and tool in the run, the
     sub-agents too, works on the same month: tools read ctx.context.month, and the model never
     has to pass it.
+
+    usages: the usage (model calls and tokens) of every run in the request that ended: each
+    sub-agent's, each finish() turn's, and the first run's, which app.py adds. usage.add_up
+    adds them together.
     """
 
     def __init__(self, hooks: RunHooks, month: str):
@@ -47,6 +51,7 @@ class BackgroundAgents:
         self.runs: list[asyncio.Task] = []
         self.inbox: asyncio.Queue[str] = asyncio.Queue()  # each sub-agent's notification, for the main agent
         self.unread = 0  # notifications the main agent hasn't read, counting sub-agents that haven't stopped
+        self.usages = []  # each ended run's result.context_wrapper.usage
 
     def start(self, agent: Agent, prompt: str, description: str) -> str:
         """Start agent on prompt in the background. Returns the message for the tool to return."""
@@ -55,14 +60,20 @@ class BackgroundAgents:
         agent = agent.clone(name=f"{agent.name} {len(self.runs) + 1}")
         # create_task, not await: the run starts now, and start() returns without waiting for it
         run = asyncio.create_task(Runner.run(agent, prompt, context=self, hooks=self.hooks, max_turns=10))
-        # When the run stops, however it stops, queue its notification
-        run.add_done_callback(lambda run: self.inbox.put_nowait(notification(agent_id, description, run)))
+        # When the run stops, however it stops, keep its usage and queue its notification
+        run.add_done_callback(lambda run: self.stopped(run, agent_id, description))
         self.runs.append(run)
         self.unread += 1
         return (
             f"Async agent launched successfully.\nagent_id: {agent_id}\nThe agent is working in the background. "
             "You will be notified automatically when it completes. Don't wait for it or check on it."
         )
+
+    def stopped(self, run: asyncio.Task, agent_id: str, description: str) -> None:
+        """A sub-agent's run stopped. A stopped or failed run has no result, so no usage to keep."""
+        if not run.cancelled() and not run.exception():
+            self.usages.append(run.result().context_wrapper.usage)
+        self.inbox.put_nowait(notification(agent_id, description, run))
 
     async def finish(self, result, max_turns: int = 20):
         """Wait for every sub-agent the run started, then give it one more turn with all their notifications.
@@ -78,6 +89,7 @@ class BackgroundAgents:
             self.unread = 0
             history = result.to_input_list() + [{"role": "user", "content": message} for message in messages]
             result = await Runner.run(result.last_agent, history, context=self, hooks=self.hooks, max_turns=max_turns)
+            self.usages.append(result.context_wrapper.usage)
         return result
 
     def progress(self) -> dict:

@@ -143,12 +143,15 @@
             function scoresTable(report) {
                 const table = el("table", "scores");
                 const head = el("tr");
-                ["Category", "Cases", "pass@1", `pass^${report.k}`].forEach((name) => head.append(el("th", "", name)));
+                ["Category", "Cases", "pass@1", `pass^${report.k}`, "Tokens per run", "Model calls per run"].forEach((name) => head.append(el("th", "", name)));
                 table.append(head);
                 [...report.categories, report.all].forEach((row) => {
                     const tr = el("tr");
                     const name = el("td", "", row.category === "all" ? "All" : CATEGORIES[row.category] || row.category);
-                    tr.append(name, el("td", "num", row.cases), rateCell(row.pass_at_1), rateCell(row.pass_hat_k));
+                    tr.append(name, el("td", "num", row.cases), rateCell(row.pass_at_1), rateCell(row.pass_hat_k),
+                              // the mean over every run of the category's cases; "–" in a run from before they were kept
+                              el("td", "num", row.mean_tokens == null ? "–" : row.mean_tokens.toLocaleString()),
+                              el("td", "num", row.mean_model_calls == null ? "–" : row.mean_model_calls));
                     table.append(tr);
                 });
                 return table;

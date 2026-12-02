@@ -21,6 +21,7 @@ from team.desk import desk
 from team.lead import flagged_changes
 from tools.db import SQL_RUN, db
 from tools.entities import expand, find
+from usage import FIELDS, add_up
 
 load_dotenv()
 
@@ -33,7 +34,8 @@ class RecordToolCalls(RunHooks):
 
     tool_calls: every tool call and handoff, in order (the evals check these).
     trace: one step per agent run, in order, for "How this was found": the agent, how long it
-    took, and its tool calls with the SQL they ran (tools.db.SQL_RUN) and how long each took.
+    took, its model calls and tokens, and its tool calls with the SQL they ran (tools.db.SQL_RUN)
+    and how long each took.
     A step starts when the SDK starts the agent, and ends when it answers or hands off. The Lead
     has two steps: one to start the analysts, and one, after they finish, to write the brief.
     """
@@ -52,11 +54,17 @@ class RecordToolCalls(RunHooks):
             self.step(agent.name)["seconds"] = round(time.monotonic() - self.started.pop(agent.name), 1)
 
     async def on_agent_start(self, context, agent):
-        self.trace.append({"agent": agent.name, "seconds": None, "tool_calls": []})
+        self.trace.append({"agent": agent.name, "seconds": None, "usage": dict.fromkeys(FIELDS, 0), "tool_calls": []})
         self.started[agent.name] = time.monotonic()
 
     async def on_agent_end(self, context, agent, output):
         self.end_step(agent)
+
+    async def on_llm_end(self, context, agent, response):
+        # One model call ended: add its tokens to the agent's step
+        usage = self.step(agent.name)["usage"]
+        for field in FIELDS:
+            usage[field] += getattr(response.usage, field)
 
     async def on_handoff(self, context, from_agent, to_agent):
         self.tool_calls += [{"name": "handoff", "args": {"to": to_agent.name}, "result": "", "agent": from_agent.name}]
@@ -111,6 +119,7 @@ class ChatResponse(BaseModel):
     session_id: str
     tool_calls: list[dict]
     trace: list[dict] = []  # for "How this was found": RecordToolCalls.trace
+    usage: dict | None = None  # the whole answer's model calls and tokens: usage.add_up
 
 
 @app.get("/")
@@ -156,6 +165,7 @@ async def chat(request: ChatRequest):
         # Every message starts at the Desk; the session gives it the conversation so far.
         first = await Runner.run(desk, expand(request.message), session=session, context=background,
                                  hooks=hooks, max_turns=20)
+        background.usages.append(first.context_wrapper.usage)
         # If the Lead started Breakdown Analysts, keep it going until they have all reported.
         result = await background.finish(first)
         # The session saved the first turn by itself. Save the later turns too, for follow-up questions.
@@ -163,18 +173,23 @@ async def chat(request: ChatRequest):
         # The Lead marks where charts go; code builds them. The session keeps the short markers.
         response, tool_calls = add_charts(str(result.final_output), month), hooks.tool_calls
     except OutputGuardrailTripwireTriggered as e:
+        if e.run_data:  # the run the guardrail stopped still cost tokens
+            background.usages.append(e.run_data.context_wrapper.usage)
         # The answer had a patient identifier in it: show why, never the answer itself.
         found = ", ".join(e.guardrail_result.output.output_info["found"])
         response = f"I can't share that: the answer included patient-identifying details ({found})."
         tool_calls = hooks.tool_calls
     except Exception as e:
         # Auth, billing, a model that is not running: show it in the chat, not as a 500.
+        if getattr(e, "run_data", None):  # an SDK error keeps the failed run's usage
+            background.usages.append(e.run_data.context_wrapper.usage)
         response, tool_calls = f"Model call failed: {type(e).__name__}: {str(e)[:300]}", hooks.tool_calls
     finally:
         background.cancel()  # stop any analyst still working after an error: they cost tokens
         RUNNING.pop(session_id, None)
 
-    return ChatResponse(response=response, session_id=session_id, tool_calls=tool_calls, trace=hooks.trace)
+    return ChatResponse(response=response, session_id=session_id, tool_calls=tool_calls, trace=hooks.trace,
+                        usage=add_up(background.usages))
 
 
 @app.get("/progress")
@@ -215,12 +230,13 @@ BRIEFS: dict[tuple[str, str, str], asyncio.Task] = {}
 
 
 async def run_brief(dimension: str, group: str, month: str):
-    """One Breakdown Analyst on one group. Returns its finding, and its trace for "How this was found"."""
+    """One Breakdown Analyst on one group. Returns its finding, its trace for "How this was found",
+    and its model calls and tokens."""
     hooks = RecordToolCalls()
     # The same context as a chat run, for the month: the analyst starts no agents of its own
     result = await Runner.run(breakdown.breakdown_analyst, breakdown.task(dimension, group, month),
                               context=BackgroundAgents(hooks, month), hooks=hooks, max_turns=10)
-    return result.final_output, hooks.trace
+    return result.final_output, hooks.trace, add_up([result.context_wrapper.usage])
 
 
 @app.get("/brief")
@@ -232,13 +248,13 @@ async def brief(dimension: str, group: str, month: str | None = None):
     if key not in BRIEFS:
         BRIEFS[key] = asyncio.create_task(run_brief(dimension, group, month))
     try:
-        finding, trace = await BRIEFS[key]
+        finding, trace, usage = await BRIEFS[key]
     except Exception as e:
         BRIEFS.pop(key, None)  # don't keep a failure: the next click tries again
         return {"error": f"The analysis failed: {type(e).__name__}: {str(e)[:300]}", "charts": charts}
     if find_identifiers(finding.summary):  # the same check as on every chat answer
         return {"error": "The analysis included patient-identifying details, so it isn't shown.", "charts": charts}
-    return {"finding": finding.model_dump(), "charts": charts, "trace": trace}
+    return {"finding": finding.model_dump(), "charts": charts, "trace": trace, "usage": usage}
 
 
 @app.post("/clear")

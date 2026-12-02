@@ -12,7 +12,8 @@ Each case is a conversation (one or more user turns), and checks on the last ans
 Every case also checks that the answer has no patient identifier and no failed model call.
 
 pass@1 is the share of all runs that pass. pass^k is the share of cases that pass in all k runs:
-it is the one that matters for a tool people rely on.
+it is the one that matters for a tool people rely on. Each category also gets what a run cost on
+average: its tokens and model calls, added up over the conversation's turns.
 
 A full run (every case) also writes evals/results/latest.json, which the app's /evals page shows.
 
@@ -34,6 +35,7 @@ from charts import label
 from guardrails import find_identifiers
 from team.models import MODEL, STRONG_MODEL
 from tools.db import db
+from usage import FIELDS
 
 HERE = Path(__file__).parent
 K = int(sys.argv[1]) if len(sys.argv) > 1 else 3
@@ -119,17 +121,26 @@ def check(case: dict, response: str, tool_calls: list[dict]) -> list[str]:
 
 
 async def run_case(case: dict, limit: asyncio.Semaphore) -> dict:
-    """One run of one case: a new conversation, turn by turn. Returns what was wrong, and the answer."""
+    """One run of one case: a new conversation, turn by turn. Returns what was wrong, the answer,
+    and the conversation's model calls and tokens, all its turns added up."""
     async with limit:
-        session_id = None
+        session_id, usage = None, dict.fromkeys(FIELDS, 0)
         for turn in case["turns"]:
             reply = await chat(ChatRequest(message=turn, session_id=session_id))
             session_id = reply.session_id
-        return {"problems": check(case, reply.response, reply.tool_calls), "answer": reply.response}
+            for field in FIELDS:
+                usage[field] += reply.usage[field]
+        return {"problems": check(case, reply.response, reply.tool_calls), "answer": reply.response, "usage": usage}
 
 
 def rate(passed: int, total: int) -> float:
     return round(passed / total, 3) if total else 0.0
+
+
+def cost(runs: list[dict]) -> dict:
+    """What a run cost on average: its tokens, and its model calls."""
+    return {"mean_tokens": round(sum(run["usage"]["total_tokens"] for run in runs) / len(runs)),
+            "mean_model_calls": round(sum(run["usage"]["requests"] for run in runs) / len(runs), 1)}
 
 
 async def main():
@@ -140,11 +151,13 @@ async def main():
     runs = await asyncio.gather(*[run_case(case, limit) for case in cases for _ in range(K)])
 
     by_category = defaultdict(list)  # category -> [(case, [problems of each run])]
+    runs_by_category = defaultdict(list)  # category -> every run of its cases, for the cost
     report_cases = []  # for latest.json
     for i, case in enumerate(cases):
         results = runs[i * K:(i + 1) * K]
         problems_per_run = [run["problems"] for run in results]
         by_category[case["category"]].append((case, problems_per_run))
+        runs_by_category[case["category"]] += results
         passed = sum(not problems for problems in problems_per_run)
         print(f"\n{'ok  ' if passed == K else 'FAIL'} {case['id']:<30} {passed}/{K}")
         for run in results:
@@ -158,17 +171,22 @@ async def main():
                          for n, run in enumerate(results) if run["problems"]],
         })
 
-    print(f"\n{'category':<14} {'cases':>5} {'pass@1':>7} {f'pass^{K}':>7}")
+    print(f"\n{'category':<14} {'cases':>5} {'pass@1':>7} {f'pass^{K}':>7} {'tokens/run':>11} {'calls/run':>10}")
     totals = [0, 0, 0]
     categories = []
     for category, results in by_category.items():
         runs_passed = sum(not p for _, rs in results for p in rs)
         cases_passed = sum(all(not p for p in rs) for _, rs in results)
         totals = [totals[0] + len(results), totals[1] + runs_passed, totals[2] + cases_passed]
+        spent = cost(runs_by_category[category])
         categories.append({"category": category, "cases": len(results),
-                           "pass_at_1": rate(runs_passed, len(results) * K), "pass_hat_k": rate(cases_passed, len(results))})
-        print(f"{category:<14} {len(results):>5} {runs_passed / (len(results) * K):>7.0%} {cases_passed / len(results):>7.0%}")
-    print(f"{'all':<14} {totals[0]:>5} {totals[1] / (totals[0] * K):>7.0%} {totals[2] / totals[0]:>7.0%}")
+                           "pass_at_1": rate(runs_passed, len(results) * K), "pass_hat_k": rate(cases_passed, len(results)),
+                           **spent})
+        print(f"{category:<14} {len(results):>5} {runs_passed / (len(results) * K):>7.0%} {cases_passed / len(results):>7.0%}"
+              f" {spent['mean_tokens']:>11,} {spent['mean_model_calls']:>10}")
+    spent = cost(runs)
+    print(f"{'all':<14} {totals[0]:>5} {totals[1] / (totals[0] * K):>7.0%} {totals[2] / totals[0]:>7.0%}"
+          f" {spent['mean_tokens']:>11,} {spent['mean_model_calls']:>10}")
 
     if ONLY:  # a partial run isn't "the latest run" of the evals: keep the last full one
         return
@@ -178,7 +196,7 @@ async def main():
         "models": sorted({MODEL.model, STRONG_MODEL.model}),
         "categories": categories,
         "all": {"category": "all", "cases": totals[0], "pass_at_1": rate(totals[1], totals[0] * K),
-                "pass_hat_k": rate(totals[2], totals[0])},
+                "pass_hat_k": rate(totals[2], totals[0]), **spent},
         "cases": report_cases,
     }
     (HERE / "results").mkdir(exist_ok=True)

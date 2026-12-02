@@ -181,6 +181,7 @@
             .answer li { margin: 0.35rem 0; }
             .answer .chart { margin: 0.5rem 0 0.75rem; }
             .progress { font-size: 12px; color: var(--muted); margin-top: 0.6rem; }
+            .usage { font-size: 12px; color: var(--muted); margin-top: 0.6rem; } /* what an answer cost: runs, model calls, tokens */
             .bar { height: 4px; background: var(--teal-tint); border-radius: 999px; overflow: hidden; margin-top: 0.3rem; }
             .bar div { height: 100%; width: 0; background: var(--teal); transition: width 0.4s; }
             summary { cursor: pointer; }
@@ -528,6 +529,7 @@
                 if (selected !== c) return;
                 const summary = brief.error || brief.finding.summary;
                 finding.replaceChildren(el("div", "who", "Breakdown Analyst"), el("p", "", summary));
+                if (brief.usage) finding.append(usageLine(brief.usage));
                 if (brief.trace) finding.after(traceDrawer(brief.trace));
                 exportButton.disabled = false;
                 exportButton.addEventListener("click", () =>
@@ -651,8 +653,19 @@
                 messages.replaceChildren(box);
             }
 
+            // "186k" for 186,240 tokens
+            const tokens = (n) => (n >= 1000 ? Math.round(n / 1000) + "k" : String(n));
+            const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+            // What an answer cost, from the server's usage (usage.add_up):
+            // "22 agent runs · 41 model calls · 186k tokens (171k in, 15k out)"
+            function usageLine(usage) {
+                return el("div", "usage", `${count(usage.runs, "agent run")} · ${count(usage.requests, "model call")} · ` +
+                          `${tokens(usage.total_tokens)} tokens (${tokens(usage.input_tokens)} in, ${tokens(usage.output_tokens)} out)`);
+            }
+
             // An agent's answer, rendered as Markdown. Each ```vega-lite block in it becomes a chart.
-            // An answer with charts (the monthly review) gets an Export brief button.
+            // An answer with charts (the monthly review) gets an Export brief button. Returns the answer's box.
             function addAnswer(markdown, question) {
                 const div = add("answer", "");
                 div.innerHTML = DOMPurify.sanitize(marked.parse(markdown));
@@ -661,7 +674,7 @@
                     code.parentElement.replaceWith(chart); // replace the whole <pre>
                     return drawChart(chart, JSON.parse(code.textContent));
                 });
-                if (!embeds.length) return;
+                if (!embeds.length) return div;
                 const button = el("button", "ghost", "Export brief");
                 button.title = "Markdown with the charts as PNGs, in a .zip";
                 button.addEventListener("click", () =>
@@ -669,6 +682,7 @@
                 const actions = el("div", "answer-actions");
                 actions.append(button);
                 div.append(actions);
+                return div;
             }
 
             // --- "How this was found": the server's trace (app.RecordToolCalls), folded ---
@@ -748,8 +762,13 @@
                 trace.forEach((step, i) => {
                     const box = el("details", "step");
                     const head = el("summary");
-                    head.append(el("span", "agent", step.agent), el("span", "role", role(step, i, trace)),
-                                el("span", "time num", step.seconds == null ? "" : `${step.seconds} s`));
+                    head.append(el("span", "agent", step.agent), el("span", "role", role(step, i, trace)));
+                    if (step.usage) { // the step's model calls and tokens; entity matching has none
+                        const used = el("span", "time num", `${count(step.usage.requests, "call")} · ${tokens(step.usage.total_tokens)} tokens`);
+                        used.title = `${step.usage.input_tokens.toLocaleString()} in, ${step.usage.output_tokens.toLocaleString()} out`;
+                        head.append(used);
+                    }
+                    head.append(el("span", "time num", step.seconds == null ? "" : `${step.seconds} s`));
                     box.append(head);
                     step.tool_calls.forEach((call) => box.append(toolCall(call)));
                     if (!step.tool_calls.length) box.append(el("div", "label", "No tool calls: it answered from what it had."));
@@ -794,7 +813,8 @@
                     });
                     const data = await res.json();
                     stopWaiting();
-                    addAnswer(data.response, message);
+                    const answer = addAnswer(data.response, message);
+                    if (data.usage?.runs) answer.append(usageLine(data.usage));
                     if (data.trace.length) messages.append(traceDrawer(data.trace));
                 } catch (error) {
                     stopWaiting();
