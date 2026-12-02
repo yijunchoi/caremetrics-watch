@@ -1,0 +1,98 @@
+{
+  "ran_at": "2026-12-02T07:03:01+00:00",
+  "threshold": 2.0,
+  "very_unusual_z": 3.0,
+  "groups": 31,
+  "planted_month": {
+    "month": "2020-01",
+    "name": "Jan 2020",
+    "planted": 20,
+    "flagged": 20,
+    "true_positives": 20,
+    "false_positives": 0,
+    "missed": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "false_positive_groups": [],
+    "missed_groups": []
+  },
+  "other_months": [
+    {
+      "month": "2019-02",
+      "name": "Feb 2019",
+      "groups": 31,
+      "flags": 1,
+      "very_unusual": 0
+    },
+    {
+      "month": "2019-03",
+      "name": "Mar 2019",
+      "groups": 31,
+      "flags": 2,
+      "very_unusual": 1
+    },
+    {
+      "month": "2019-04",
+      "name": "Apr 2019",
+      "groups": 31,
+      "flags": 2,
+      "very_unusual": 1
+    },
+    {
+      "month": "2019-05",
+      "name": "May 2019",
+      "groups": 31,
+      "flags": 4,
+      "very_unusual": 2
+    },
+    {
+      "month": "2019-06",
+      "name": "Jun 2019",
+      "groups": 31,
+      "flags": 3,
+      "very_unusual": 0
+    },
+    {
+      "month": "2019-07",
+      "name": "Jul 2019",
+      "groups": 31,
+      "flags": 3,
+      "very_unusual": 1
+    },
+    {
+      "month": "2019-08",
+      "name": "Aug 2019",
+      "groups": 31,
+      "flags": 0,
+      "very_unusual": 0
+    },
+    {
+      "month": "2019-09",
+      "name": "Sep 2019",
+      "groups": 31,
+      "flags": 5,
+      "very_unusual": 1
+    },
+    {
+      "month": "2019-10",
+      "name": "Oct 2019",
+      "groups": 31,
+      "flags": 1,
+      "very_unusual": 0
+    },
+    {
+      "month": "2019-11",
+      "name": "Nov 2019",
+      "groups": 31,
+      "flags": 3,
+      "very_unusual": 0
+    },
+    {
+      "month": "2019-12",
+      "name": "Dec 2019",
+      "groups": 31,
+      "flags": 8,
+      "very_unusual": 2
+    }
+  ]
+}

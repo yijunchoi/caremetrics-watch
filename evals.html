@@ -62,6 +62,7 @@
             .meter div { height: 100%; background: var(--teal); }
             .meter.short div { background: var(--amber); }
             .note-line { font-size: 13px; color: var(--muted); margin-top: 0.6rem; }
+            .section-tiles { margin-bottom: 1rem; } /* the Detector's and the Breakdown Analysts' tiles, above their table */
 
             /* The failures: one folded row per case that failed at least once */
             .failure { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); margin-bottom: 0.75rem; }
@@ -183,15 +184,126 @@
                 return box;
             }
 
+            // A results file (/evals/latest.json, detector.json, breakdowns.json), or null if it isn't there
+            async function results(name) {
+                const res = await fetch(`/evals/${name}.json`);
+                return res.ok ? res.json() : null;
+            }
+
+            // "Made by <code>command</code>. text"
+            function madeBy(command, text) {
+                const how = el("p", "how");
+                how.append("Made by ", el("code", "", command), text);
+                const line = el("div", "note-line");
+                line.append(how);
+                return line;
+            }
+
+            // A section whose results file is missing
+            function notRun(command) {
+                const box = el("div", "empty", "Not run yet: ");
+                box.append(el("code", "mono", command));
+                return box;
+            }
+
+            // --- Detector: detect.py against the answer key (evals/check_detector.py) ---
+
+            function detectorSection(main, report) {
+                const heading = el("h3", "", "Detector (code, no model)");
+                heading.append(el("span", "", report ? `Flags a group more than ${report.threshold} SD from its 12 months before, over ${report.groups} groups.` : ""));
+                main.append(heading);
+                if (!report) return main.append(notRun("uv run python -m evals.check_detector"));
+
+                const jan = report.planted_month;
+                const tiles = el("div", "tiles section-tiles");
+                tiles.append(
+                    tile("Precision", percent(jan.precision), `of the ${jan.flagged} flags in ${jan.name} were planted`),
+                    tile("Recall", percent(jan.recall), `of the ${jan.planted} planted changes were flagged`),
+                    tile("False alarms", jan.false_positives, `in ${jan.name}`),
+                    tile("Missed", jan.missed, `in ${jan.name}`),
+                );
+                main.append(tiles);
+
+                // The other months: nothing planted, so every flag is a false alarm
+                const table = el("table", "scores");
+                const head = el("tr");
+                ["Month (nothing planted)", "Groups", "Flags", `Very unusual (|z| > ${report.very_unusual_z})`].forEach((name) => head.append(el("th", "", name)));
+                table.append(head);
+                const months = report.other_months;
+                const all = { groups: 0, flags: 0, very_unusual: 0 };
+                months.forEach((m) => { all.groups += m.groups; all.flags += m.flags; all.very_unusual += m.very_unusual; });
+                [...months, { name: `All ${months.length} months`, ...all }].forEach((m) => {
+                    const tr = el("tr");
+                    tr.append(el("td", "", m.name), el("td", "num", m.groups), el("td", "num", m.flags), el("td", "num", m.very_unusual));
+                    table.append(tr);
+                });
+                main.append(table);
+                main.append(el("p", "note-line", "Months with no planted change still get about 3 flags a month: a fixed 2 SD rule over 31 groups raises false alarms."));
+                main.append(madeBy("uv run python -m evals.check_detector", `. Code only: ${jan.name} against evals/planted.json, and each month before it against its own 12 months before.`));
+            }
+
+            // --- Breakdown Analysts: each flagged group's cause against the planted one (evals/check_breakdowns.py) ---
+
+            const segments = (list) => list.join(" + ") || "none";
+
+            // One folded row per group with a wrong run: the planted cause, and what each run said
+            function breakdownFailure(report, g) {
+                const box = el("details", "failure");
+                const summary = el("summary");
+                const right = g.runs.filter((run) => run.right).length;
+                summary.append(el("code", "", `${g.dimension} / ${g.group}`), el("span", "category", ""),
+                               el("span", "badge " + (right === 0 ? "red" : "amber"), `${right}/${report.k} right`));
+                const body = el("div", "body");
+                body.append(el("div", "label", "Planted cause"), el("div", "", segments(g.planted_cause)),
+                            el("div", "label", "Also right: explains the change in the data"), el("div", "", segments(g.in_the_data)));
+                g.runs.forEach((run, i) => {
+                    const line = el("div", "run");
+                    line.append(el("div", "label", `Run ${i + 1} of ${report.k}: ${run.right ? "right" : "wrong"}`),
+                                el("div", "", run.error ? `failed: ${run.error}` : segments(run.segments)));
+                    body.append(line);
+                });
+                box.append(summary, body);
+                return box;
+            }
+
+            function breakdownSection(main, report) {
+                const heading = el("h3", "", "Breakdown Analysts vs planted causes");
+                const month = report && new Date(report.month + "-01T00:00").toLocaleString("en-US", { month: "short", year: "numeric" }); // "Jan 2020"
+                heading.append(el("span", "", report ? `One analyst per flagged group in ${month}, each run ${report.k} times · ${report.model}` : ""));
+                main.append(heading);
+                if (!report) return main.append(notRun("uv run python -m evals.check_breakdowns"));
+
+                const failing = report.results.filter((g) => !g.passed);
+                const failedRuns = report.results.reduce((n, g) => n + g.runs.filter((run) => !run.right).length, 0);
+                const tiles = el("div", "tiles section-tiles");
+                tiles.append(
+                    tile("Groups", report.groups, `${report.runs} runs in all`),
+                    tile("pass@1", percent(report.pass_at_1), "of all runs named the right cause"),
+                    tile(`pass^${report.k}`, percent(report.pass_hat_k), "of groups were right every run"),
+                    tile("Failed runs", failedRuns, `in ${failing.length} group${failing.length === 1 ? "" : "s"}`),
+                );
+                main.append(tiles);
+                if (!failing.length) main.append(el("div", "empty", "Every run named the planted cause, and nothing the data doesn't back."));
+                failing.forEach((g) => main.append(breakdownFailure(report, g)));
+                main.append(madeBy("uv run python -m evals.check_breakdowns",
+                                   ". A run is right when it names every segment of the planted cause, and any other segment it names really explains the change."));
+            }
+
             async function load() {
                 const main = document.getElementById("main");
-                const res = await fetch("/evals/latest.json");
-                if (!res.ok) {
+                const [report, detector, breakdowns] = await Promise.all(["latest", "detector", "breakdowns"].map(results));
+                if (report) chatSection(main, report);
+                else {
                     document.getElementById("headline").textContent = "No eval run yet";
                     main.append(el("p", "lede", "Run uv run python -m evals.run_evals to make one."));
-                    return;
                 }
-                const report = await res.json();
+                detectorSection(main, detector);
+                breakdownSection(main, breakdowns);
+            }
+
+            // --- The chat cases (evals/run_evals.py) ---
+
+            function chatSection(main, report) {
                 const failing = report.cases.filter((c) => c.failures.length);
                 const failedRuns = failing.reduce((n, c) => n + c.failures.length, 0);
                 document.getElementById("headline").textContent =
@@ -207,6 +319,9 @@
                     tile("Failed runs", failedRuns, `in ${failing.length} case${failing.length === 1 ? "" : "s"}`),
                 );
                 main.append(tiles);
+                // A rough 95% margin for a share measured on n cases: about 1/sqrt(n)
+                const margin = Math.round(100 / Math.sqrt(report.all.cases));
+                main.append(el("p", "note-line", `${report.all.cases} cases is a small suite: the margin of error is about ±${margin} points.`));
 
                 const scores = el("h3", "", "By category");
                 scores.append(el("span", "", "pass@1: the share of runs that pass. pass^k: the share of cases that pass every run."));

@@ -134,12 +134,18 @@ def evals_page():
     return FileResponse(Path(__file__).parent / "evals.html", headers={"Cache-Control": "no-cache"})
 
 
-@app.get("/evals/latest.json")
-def evals_results():
-    """What evals/run_evals.py wrote on its last full run."""
-    path = Path(__file__).parent / "evals" / "results" / "latest.json"
+# The results files the /evals page reads, and the script that writes each one
+EVAL_RESULTS = {"latest": "evals.run_evals", "detector": "evals.check_detector", "breakdowns": "evals.check_breakdowns"}
+
+
+@app.get("/evals/{name}.json")
+def evals_results(name: str):
+    """What an eval script wrote on its last full run. Only these three names: never any other file."""
+    if name not in EVAL_RESULTS:
+        raise HTTPException(404, f"No such eval results: {name}")
+    path = Path(__file__).parent / "evals" / "results" / f"{name}.json"
     if not path.exists():
-        raise HTTPException(404, "No eval run yet: run uv run python -m evals.run_evals")
+        raise HTTPException(404, f"Not run yet: run uv run python -m {EVAL_RESULTS[name]}")
     return FileResponse(path, headers={"Cache-Control": "no-cache"})
 
 

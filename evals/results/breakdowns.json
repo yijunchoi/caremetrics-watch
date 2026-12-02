@@ -1,0 +1,618 @@
+{
+  "ran_at": "2026-12-02T07:04:46+00:00",
+  "k": 3,
+  "month": "2020-01",
+  "model": "vertex_ai/gemini-3.5-flash",
+  "groups": 20,
+  "runs": 60,
+  "pass_at_1": 1.0,
+  "pass_hat_k": 1.0,
+  "results": [
+    {
+      "dimension": "age_band",
+      "group": "0-17",
+      "planted_cause": [],
+      "in_the_data": [],
+      "runs": [
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "age_band",
+      "group": "80+",
+      "planted_cause": [],
+      "in_the_data": [],
+      "runs": [
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "diagnosis",
+      "group": "Normal pregnancy",
+      "planted_cause": [],
+      "in_the_data": [],
+      "runs": [
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "visit_type",
+      "group": "outpatient",
+      "planted_cause": [
+        "insurer=NO_INSURANCE"
+      ],
+      "in_the_data": [
+        "insurer=NO_INSURANCE"
+      ],
+      "runs": [
+        {
+          "segments": [
+            "insurer=NO_INSURANCE"
+          ],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [
+            "insurer=NO_INSURANCE"
+          ],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [
+            "insurer=NO_INSURANCE"
+          ],
+          "extra": [],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "diagnosis",
+      "group": "Acute bronchitis (disorder)",
+      "planted_cause": [
+        "age_band=0-17"
+      ],
+      "in_the_data": [
+        "age_band=0-17"
+      ],
+      "runs": [
+        {
+          "segments": [
+            "age_band=0-17"
+          ],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [
+            "age_band=0-17"
+          ],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [
+            "age_band=0-17"
+          ],
+          "extra": [],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "diagnosis",
+      "group": "Chronic congestive heart failure (disorder)",
+      "planted_cause": [
+        "visit_type=inpatient"
+      ],
+      "in_the_data": [
+        "age_band=80+",
+        "visit_type=inpatient"
+      ],
+      "runs": [
+        {
+          "segments": [
+            "age_band=80+",
+            "visit_type=inpatient"
+          ],
+          "extra": [
+            "age_band=80+"
+          ],
+          "right": true
+        },
+        {
+          "segments": [
+            "age_band=80+",
+            "visit_type=inpatient"
+          ],
+          "extra": [
+            "age_band=80+"
+          ],
+          "right": true
+        },
+        {
+          "segments": [
+            "age_band=80+",
+            "visit_type=inpatient"
+          ],
+          "extra": [
+            "age_band=80+"
+          ],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "age_band",
+      "group": "18-34",
+      "planted_cause": [],
+      "in_the_data": [
+        "insurer=Humana"
+      ],
+      "runs": [
+        {
+          "segments": [
+            "insurer=Humana"
+          ],
+          "extra": [
+            "insurer=Humana"
+          ],
+          "right": true
+        },
+        {
+          "segments": [
+            "insurer=Humana"
+          ],
+          "extra": [
+            "insurer=Humana"
+          ],
+          "right": true
+        },
+        {
+          "segments": [
+            "insurer=Humana"
+          ],
+          "extra": [
+            "insurer=Humana"
+          ],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "insurer",
+      "group": "NO_INSURANCE",
+      "planted_cause": [
+        "visit_type=outpatient"
+      ],
+      "in_the_data": [
+        "visit_type=outpatient"
+      ],
+      "runs": [
+        {
+          "segments": [
+            "visit_type=outpatient"
+          ],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [
+            "visit_type=outpatient"
+          ],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [
+            "visit_type=outpatient"
+          ],
+          "extra": [],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "diagnosis",
+      "group": "Viral sinusitis (disorder)",
+      "planted_cause": [],
+      "in_the_data": [],
+      "runs": [
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "visit_type",
+      "group": "emergency",
+      "planted_cause": [
+        "age_band=80+",
+        "insurer=Medicare"
+      ],
+      "in_the_data": [
+        "age_band=80+",
+        "insurer=Medicare"
+      ],
+      "runs": [
+        {
+          "segments": [
+            "age_band=80+",
+            "insurer=Medicare"
+          ],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [
+            "age_band=80+",
+            "insurer=Medicare"
+          ],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [
+            "age_band=80+",
+            "insurer=Medicare"
+          ],
+          "extra": [],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "diagnosis",
+      "group": "Anemia (disorder)",
+      "planted_cause": [],
+      "in_the_data": [],
+      "runs": [
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "diagnosis",
+      "group": "Acute bacterial sinusitis (disorder)",
+      "planted_cause": [],
+      "in_the_data": [],
+      "runs": [
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "age_band",
+      "group": "65-79",
+      "planted_cause": [],
+      "in_the_data": [],
+      "runs": [
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "visit_type",
+      "group": "urgentcare",
+      "planted_cause": [],
+      "in_the_data": [],
+      "runs": [
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "insurer",
+      "group": "Anthem",
+      "planted_cause": [],
+      "in_the_data": [],
+      "runs": [
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "insurer",
+      "group": "Medicaid",
+      "planted_cause": [],
+      "in_the_data": [],
+      "runs": [
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "insurer",
+      "group": "Dual Eligible",
+      "planted_cause": [
+        "visit_type=ambulatory"
+      ],
+      "in_the_data": [
+        "age_band=80+",
+        "diagnosis=Hyperlipidemia",
+        "visit_type=ambulatory"
+      ],
+      "runs": [
+        {
+          "segments": [
+            "age_band=80+",
+            "diagnosis=Hyperlipidemia",
+            "visit_type=ambulatory"
+          ],
+          "extra": [
+            "age_band=80+",
+            "diagnosis=Hyperlipidemia"
+          ],
+          "right": true
+        },
+        {
+          "segments": [
+            "age_band=80+",
+            "diagnosis=Hyperlipidemia",
+            "visit_type=ambulatory"
+          ],
+          "extra": [
+            "age_band=80+",
+            "diagnosis=Hyperlipidemia"
+          ],
+          "right": true
+        },
+        {
+          "segments": [
+            "age_band=80+",
+            "diagnosis=Hyperlipidemia",
+            "visit_type=ambulatory"
+          ],
+          "extra": [
+            "age_band=80+",
+            "diagnosis=Hyperlipidemia"
+          ],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "insurer",
+      "group": "Humana",
+      "planted_cause": [
+        "age_band=18-34"
+      ],
+      "in_the_data": [
+        "age_band=18-34"
+      ],
+      "runs": [
+        {
+          "segments": [
+            "age_band=18-34"
+          ],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [
+            "age_band=18-34"
+          ],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [
+            "age_band=18-34"
+          ],
+          "extra": [],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "visit_type",
+      "group": "inpatient",
+      "planted_cause": [
+        "diagnosis=Chronic congestive heart failure (disorder)"
+      ],
+      "in_the_data": [
+        "diagnosis=Chronic congestive heart failure (disorder)"
+      ],
+      "runs": [
+        {
+          "segments": [
+            "diagnosis=Chronic congestive heart failure (disorder)"
+          ],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [
+            "diagnosis=Chronic congestive heart failure (disorder)"
+          ],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [
+            "diagnosis=Chronic congestive heart failure (disorder)"
+          ],
+          "extra": [],
+          "right": true
+        }
+      ],
+      "passed": true
+    },
+    {
+      "dimension": "diagnosis",
+      "group": "Acute viral pharyngitis (disorder)",
+      "planted_cause": [],
+      "in_the_data": [],
+      "runs": [
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        },
+        {
+          "segments": [],
+          "extra": [],
+          "right": true
+        }
+      ],
+      "passed": true
+    }
+  ]
+}
