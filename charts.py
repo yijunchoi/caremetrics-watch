@@ -59,7 +59,7 @@ def trend_chart(cursor, row: dict, month: str) -> dict:
     return {
         "$schema": SCHEMA,
         "title": {"text": f"{label(row['dimension'], row['group'])}: visits per month",
-                  "subtitle": f"Shaded: the usual range, mean ± {THRESHOLD:g} SD of the 12 months before {month_name(month)}"},
+                  "subtitle": f"Shaded: usual range (±{THRESHOLD:g} SD, prior {BASELINE_MONTHS} months)"},
         "width": "container",
         "height": 180,
         "layer": [

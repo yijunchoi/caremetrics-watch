@@ -23,7 +23,7 @@ You should see the headline **"Driven by patients 18-34"**, the change **▼ -20
 ### 2. The monthly review: background agents
 
 1. In the chat on the right, click the example **"What changed this month?"**.
-2. Wait while the progress line counts the Breakdown Analysts ("agents running: … · N done"), up to 20.
+2. Wait while the progress line counts the Breakdown Analysts ("agents running: … · N done"), up to 20. The full brief takes about 1 minute (measured on the live site from a cold start).
 
 You should get a brief that starts with how many groups changed in Jan 2020 (20). Under **Explained**, each bullet gives the group's numbers and its cause, with its two charts; for example, the Emergency bullet ("usual 281/month → 377 in Jan 2020 (+34.2%)") names patients 80+ and Medicare. A **Spread across the group** section lists the changes with no single cause. "How this was found" under the answer shows each agent run in order: Desk → Lead → the 20 Breakdown Analysts → Lead.
 

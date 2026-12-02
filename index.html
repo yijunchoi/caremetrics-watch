@@ -38,7 +38,9 @@
             header label.month { margin-left: 1rem; display: flex; align-items: center; gap: 0.6rem; font-size: 13px; color: var(--muted); }
             .month-picker { position: relative; display: flex; align-items: center; border-radius: 10px; }
             .month-picker svg { position: absolute; left: 0.75rem; pointer-events: none; color: var(--teal); }
-            header select { appearance: none; -webkit-appearance: none; min-height: 40px; padding: 0.45rem 2.4rem 0.45rem 2.5rem;
+            /* A fixed width: a select is as wide as its longest entry, and the note at the bottom of the
+               list is long. The open list can still be wider than the box. */
+            header select { appearance: none; -webkit-appearance: none; width: 10.5rem; min-height: 40px; padding: 0.45rem 2.4rem 0.45rem 2.5rem;
                             font: 700 15px var(--sans); color: var(--teal); cursor: pointer;
                             border: 2px solid var(--teal); border-radius: 10px;
                             background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%230b5d5e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 0.85rem center;
@@ -64,7 +66,18 @@
             header nav a[aria-current="page"] { color: var(--teal); border-bottom-color: var(--teal); }
             header nav a:focus-visible { outline: 2px solid var(--teal); outline-offset: -4px; border-radius: 4px; }
 
-            .layout { display: grid; grid-template-columns: minmax(0, 1fr) 400px; height: calc(100vh - 56px); }
+            /* The cards, the divider, and the chat. --chat-width is the chat's share of the page: set by
+               dragging the divider (35% to start), and kept between 360px and half the page. */
+            .layout { display: grid; grid-template-columns: minmax(0, 1fr) 9px clamp(360px, var(--chat-width, 35%), 50%);
+                      height: calc(100vh - 56px); }
+            .divider { position: relative; cursor: col-resize; touch-action: none; background: var(--panel); }
+            .divider::before { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: var(--line);
+                               transition: background 0.15s, width 0.15s, left 0.15s; }
+            .divider::after { content: ""; position: absolute; top: 50%; left: 2px; width: 5px; height: 36px; margin-top: -18px;
+                              border-radius: 3px; background: var(--line); } /* a grip in the middle */
+            .divider:hover::before, .divider:focus-visible::before, .resizing .divider::before { left: 3px; width: 3px; background: var(--teal); }
+            .divider:focus-visible { outline: none; }
+            .resizing { cursor: col-resize; user-select: none; } /* while dragging: no text gets selected */
             main { overflow-y: auto; padding: 2rem 2rem 3rem; }
             .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--teal-soft); }
 
@@ -132,6 +145,12 @@
             .finding p { margin: 0; }
             .charts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; margin-top: 1.5rem; }
             .chart { width: 100%; min-width: 0; }
+            /* vega-embed makes its element inline-block, which shrinks to the chart; width "container" needs it full width */
+            .chart .vega-embed { display: block; width: 100%; }
+            /* A chart's title and subtitle, in HTML above it, so they wrap when the chart is narrow */
+            .chart-title { margin-bottom: 0.35rem; }
+            .chart-title .text { font-size: 13px; font-weight: 600; color: var(--ink); line-height: 1.35; }
+            .chart-title .subtitle { font-size: 11px; color: var(--muted); line-height: 1.4; margin-top: 0.1rem; }
             .close { font: inherit; font-size: 20px; line-height: 1; border: none; background: none; color: var(--muted); cursor: pointer; padding: 0.2rem 0.4rem; border-radius: 6px; }
             .close:hover { background: var(--bg); color: var(--ink); }
 
@@ -142,7 +161,7 @@
             @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
             /* The chat side panel */
-            aside { display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); min-height: 0; }
+            aside { display: flex; flex-direction: column; background: var(--panel); min-width: 0; min-height: 0; }
             .chat-head { display: flex; justify-content: space-between; align-items: center; padding: 0.85rem 1.1rem; border-bottom: 1px solid var(--line); }
             .chat-head strong { font-size: 15px; }
             #messages { flex: 1; overflow-y: auto; padding: 0.5rem 1.1rem 1rem; }
@@ -205,6 +224,7 @@
             /* Narrow screens: the chat goes under the dashboard */
             @media (max-width: 900px) {
                 .layout { grid-template-columns: 1fr; height: auto; }
+                .divider { display: none; } /* one column: the chat is under the cards, at full width */
                 aside { border-left: none; border-top: 1px solid var(--line); height: 80vh; }
                 main { padding: 1.25rem 1rem 2rem; }
                 header .sub { display: none; }
@@ -264,6 +284,8 @@
                     <div id="spread"></div>
                 </section>
             </main>
+            <div id="divider" class="divider" role="separator" aria-orientation="vertical" tabindex="0"
+                 aria-label="Resize the chat panel" title="Drag to resize the chat (or use the arrow keys)"></div>
             <aside>
                 <div class="chat-head"><strong>Ask the data</strong><button id="new" class="ghost">New chat</button></div>
                 <div id="messages"></div>
@@ -493,13 +515,13 @@
 
                 const query = `dimension=${encodeURIComponent(c.dimension)}&group=${encodeURIComponent(c.group)}&month=${month}`;
                 // The charts come from code, so they're quick: draw them without waiting for the analyst
-                // drawn: each chart's Vega view, once drawn, for Export brief
+                // drawn: each chart's spec, once drawn, for Export brief
                 const drawn = fetch("/charts?" + query).then((res) => res.json()).then((specs) => {
                     if (selected !== c) return []; // another card was clicked meanwhile
                     return Promise.all(specs.map((spec) => {
                         const chart = el("div", "chart");
                         charts.append(chart);
-                        return vegaEmbed(chart, spec, VEGA);
+                        return drawChart(chart, spec);
                     }));
                 });
                 const brief = await (await fetch("/brief?" + query)).json();
@@ -512,6 +534,26 @@
                     exportBrief(exportButton, `caremetrics-brief-${slug(c.label)}-${slug(monthName)}`, drawn, (images) => cardMarkdown(c, summary, images)));
             }
 
+            // --- Drawing a chart ---
+
+            // The chart's title and subtitle go above it as HTML, which wraps when the chart is narrow;
+            // Vega would cut them off. The chart itself is drawn without them. width "container" makes
+            // Vega redraw it at the new width on every window resize event (resizeCharts sends one).
+            // Resolves to the full spec, title included, for Export brief.
+            function drawChart(box, spec) {
+                const { title, ...body } = spec;
+                if (title) {
+                    const { text, subtitle } = typeof title === "object" ? title : { text: title };
+                    const head = el("div", "chart-title");
+                    head.append(el("div", "text", text));
+                    if (subtitle) head.append(el("div", "subtitle", [].concat(subtitle).join(" ")));
+                    box.append(head);
+                }
+                const plot = el("div");
+                box.append(plot);
+                return vegaEmbed(plot, body, VEGA).then(() => spec);
+            }
+
             // --- Export brief: a .zip of brief.md, and one PNG per chart that brief.md links to ---
 
             const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50);
@@ -519,7 +561,16 @@
             const exportedLine = () => `_Exported from CareMetrics Watch on ${new Date().toLocaleDateString("en-US", { dateStyle: "long" })}. ` +
                                        `Hospital visits, Feb 2018 – Jan 2020; review month ${monthName}._`;
 
-            // drawn: a promise of the brief's vegaEmbed results, in order. writeMarkdown gets one
+            // Each PNG is drawn again off the page at one fixed width, with its title: the same picture
+            // however wide the panel was.
+            const EXPORT_WIDTH = 640;
+            async function chartPng(spec) {
+                const compiled = vegaLite.compile({ ...spec, width: EXPORT_WIDTH }, { config: VEGA.config }).spec;
+                const view = new vega.View(vega.parse(compiled), { renderer: "none" });
+                return view.toImageURL("png", 2); // a data: URL, at twice the size for sharp text
+            }
+
+            // drawn: a promise of the brief's chart specs, in order. writeMarkdown gets one
             // "![title](charts/1-....png)" line per chart, in the same order, and returns brief.md.
             async function exportBrief(button, name, drawn, writeMarkdown) {
                 const label = button.textContent;
@@ -528,9 +579,9 @@
                 try {
                     const zip = new JSZip();
                     const images = [];
-                    for (const [i, { view, spec }] of (await drawn).entries()) {
+                    for (const [i, spec] of (await drawn).entries()) {
                         const file = `charts/${i + 1}-${slug(chartTitle(spec))}.png`;
-                        const png = await view.toImageURL("png", 2); // a data: URL, at twice the size for sharp text
+                        const png = await chartPng(spec);
                         zip.file(file, png.split(",")[1], { base64: true });
                         images.push(`![${chartTitle(spec)}](${file})`);
                     }
@@ -608,7 +659,7 @@
                 const embeds = [...div.querySelectorAll("code.language-vega-lite")].map((code) => {
                     const chart = el("div", "chart");
                     code.parentElement.replaceWith(chart); // replace the whole <pre>
-                    return vegaEmbed(chart, JSON.parse(code.textContent), VEGA);
+                    return drawChart(chart, JSON.parse(code.textContent));
                 });
                 if (!embeds.length) return;
                 const button = el("button", "ghost", "Export brief");
@@ -810,6 +861,60 @@
                 box.classList.add("pulse");
                 box.addEventListener("animationend", () => box.classList.remove("pulse"), { once: true });
             }
+
+            // --- The divider between the cards and the chat ---
+            // Drag it, or focus it and use the arrow keys. The chat's width is kept as a share of the
+            // page (35% to start), between 360px and half the page, and remembered in localStorage.
+
+            const layout = document.querySelector(".layout"), divider = document.getElementById("divider");
+            const CHAT_WIDTH_KEY = "chat-width";
+            let chatShare = 0.35;
+
+            function setChatShare(wanted) {
+                const total = layout.getBoundingClientRect().width;
+                chatShare = Math.min(Math.max(wanted, 360 / total), 0.5);
+                layout.style.setProperty("--chat-width", (chatShare * 100).toFixed(2) + "%");
+                divider.setAttribute("aria-valuenow", Math.round(chatShare * 100));
+                resizeCharts();
+            }
+            function saveChatShare() {
+                try { localStorage.setItem(CHAT_WIDTH_KEY, chatShare.toFixed(4)); } catch {} // storage can be blocked
+            }
+
+            // Every chart has width "container", and Vega resizes it on a window resize event. Dragging
+            // changes the panels, not the window, so send that event: at most once a frame.
+            let resizeQueued = false;
+            function resizeCharts() {
+                if (resizeQueued) return;
+                resizeQueued = true;
+                requestAnimationFrame(() => { resizeQueued = false; window.dispatchEvent(new Event("resize")); });
+            }
+
+            divider.addEventListener("pointerdown", (e) => {
+                e.preventDefault();
+                divider.setPointerCapture(e.pointerId); // keep getting moves even when the pointer leaves the divider
+                layout.classList.add("resizing");
+                const move = (e) => {
+                    const box = layout.getBoundingClientRect();
+                    setChatShare((box.right - e.clientX) / box.width);
+                };
+                divider.addEventListener("pointermove", move);
+                divider.addEventListener("pointerup", () => {
+                    divider.removeEventListener("pointermove", move);
+                    layout.classList.remove("resizing");
+                    saveChatShare();
+                }, { once: true });
+            });
+            divider.addEventListener("keydown", (e) => {
+                const step = { ArrowLeft: 0.02, ArrowRight: -0.02 }[e.key]; // left makes the chat wider
+                if (!step) return;
+                e.preventDefault();
+                setChatShare(chatShare + step);
+                saveChatShare();
+            });
+
+            try { chatShare = Number(localStorage.getItem(CHAT_WIDTH_KEY)) || 0.35; } catch {}
+            setChatShare(chatShare);
 
             showExamples();
             loadMonths().then(loadDashboard);
