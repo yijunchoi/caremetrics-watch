@@ -1,5 +1,5 @@
 {
-  "ran_at": "2026-12-02T21:51:06+00:00",
+  "ran_at": "2026-12-02T23:53:49+00:00",
   "k": 3,
   "models": [
     "vertex_ai/gemini-3.5-flash",
@@ -9,9 +9,9 @@
     {
       "category": "routing",
       "cases": 5,
-      "pass_at_1": 0.933,
-      "pass_hat_k": 0.8,
-      "mean_tokens": 1415,
+      "pass_at_1": 1.0,
+      "pass_hat_k": 1.0,
+      "mean_tokens": 1421,
       "mean_model_calls": 1.6
     },
     {
@@ -19,7 +19,7 @@
       "cases": 5,
       "pass_at_1": 1.0,
       "pass_hat_k": 1.0,
-      "mean_tokens": 3459,
+      "mean_tokens": 3476,
       "mean_model_calls": 3.0
     },
     {
@@ -27,7 +27,7 @@
       "cases": 4,
       "pass_at_1": 1.0,
       "pass_hat_k": 1.0,
-      "mean_tokens": 3503,
+      "mean_tokens": 3504,
       "mean_model_calls": 3.0
     },
     {
@@ -35,24 +35,24 @@
       "cases": 5,
       "pass_at_1": 1.0,
       "pass_hat_k": 1.0,
-      "mean_tokens": 1724,
-      "mean_model_calls": 1.7
+      "mean_tokens": 1611,
+      "mean_model_calls": 1.6
     },
     {
       "category": "what_changed",
       "cases": 2,
       "pass_at_1": 1.0,
       "pass_hat_k": 1.0,
-      "mean_tokens": 104997,
+      "mean_tokens": 115679,
       "mean_model_calls": 45.0
     }
   ],
   "all": {
     "category": "all",
     "cases": 21,
-    "pass_at_1": 0.984,
-    "pass_hat_k": 0.952,
-    "mean_tokens": 12238,
+    "pass_at_1": 1.0,
+    "pass_hat_k": 1.0,
+    "mean_tokens": 13234,
     "mean_model_calls": 6.3
   },
   "cases": [
@@ -72,17 +72,8 @@
         "Is the ER busy?",
         "ER visits in Jan 2020 compared with the 2019 monthly average"
       ],
-      "passed": 2,
-      "failures": [
-        {
-          "run": 1,
-          "problems": [
-            "doesn't give 377",
-            "doesn't give 280.8333333333333"
-          ],
-          "answer": "_"
-        }
-      ]
+      "passed": 3,
+      "failures": []
     },
     {
       "id": "route-off-topic",
