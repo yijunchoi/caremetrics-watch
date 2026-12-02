@@ -558,13 +558,25 @@
                 loadFinding();
             }
 
-            // --- Ask about this: a card's question, sent in the chat as if typed ---
+            // --- Ask about this: the data behind a card, asked in the chat as if typed ---
 
             const phoneWidth = window.matchMedia("(max-width: 900px)"); // one column: the chat is under the cards
+            const SPLIT_BY = { age_band: "age group", insurer: "insurance", diagnosis: "condition", visit_type: "visit type" };
+
+            // The data behind the card, not a second explanation (the card's finding is the explanation):
+            // the group's monthly visits, split by the dimension of its top cause, the segment with the
+            // biggest share of the change. "Show monthly Humana visits by age group from Jan 2019 to Jan 2020."
+            function dataQuestion(c) {
+                const [year, monthNumber] = month.split("-").map(Number);
+                const yearBefore = new Date(year - 1, monthNumber - 1).toLocaleString("en-US", { month: "short", year: "numeric" });
+                const top = [...c.explained_by].sort((a, b) => b.share_of_change_pct - a.share_of_change_pct)[0];
+                const by = top ? ` by ${SPLIT_BY[top.dimension]}` : ""; // spread: no top cause, so no split
+                return `Show monthly ${c.label} visits${by} from ${yearBefore} to ${monthName}.`;
+            }
 
             async function askAbout(c) {
                 if (sendButton.disabled) return; // another question is running, as with the Send button
-                const question = `Why did ${c.label} visits ${c.z > 0 ? "rise" : "fall"} in ${monthName}?`;
+                const question = dataQuestion(c);
                 const asked = send(question);
                 // On a phone the chat is below the dashboard: take the reader there
                 if (phoneWidth.matches) document.querySelector("aside").scrollIntoView({ behavior: "smooth", block: "start" });

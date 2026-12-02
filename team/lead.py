@@ -27,7 +27,8 @@ def flagged_changes(month: str) -> list[dict]:
     same_change_as names the other flagged groups that are the same change (detect.same_changes).
     For the page only: label, its name for people (charts.label); linked, the same_change_as groups'
     labels; explained_by, the segments that explain the change (detect.explaining_segments, so the
-    same rule as the analysts); and sd and months, for the sparkline and its usual range.
+    same rule as the analysts), each with its share of the change, so the page can find the top
+    cause; and sd and months, for the sparkline and its usual range.
     """
     with db.cursor() as cursor:  # its own cursor: DuckDB connections aren't thread-safe
         flagged = [row for row in detect(cursor, month) if row["flagged"]]
@@ -39,8 +40,12 @@ def flagged_changes(month: str) -> list[dict]:
     def same_as(me):  # the other flagged groups that are this same change, as (dimension, group)
         return [other for pair in pairs if me in pair for other in pair - {me}]
 
-    def explained_by(key):  # e.g. [{"dimension": "age_band", "segment": "80+", "label": "80+"}]
-        return [{"dimension": d, "segment": s, "label": label(d, s)} for d, s in sorted(explaining_segments(breakdowns[key]))]
+    def share(key, dimension, segment):  # the segment's share_of_change_pct, from its breakdown row
+        return next(row["share_of_change_pct"] for row in breakdowns[key]["breakdowns"][dimension] if row["segment"] == segment)
+
+    def explained_by(key):  # e.g. [{"dimension": "age_band", "segment": "80+", "label": "80+", "share_of_change_pct": 128}]
+        return [{"dimension": d, "segment": s, "label": label(d, s), "share_of_change_pct": share(key, d, s)}
+                for d, s in sorted(explaining_segments(breakdowns[key]))]
 
     changes = []
     for r in flagged:
