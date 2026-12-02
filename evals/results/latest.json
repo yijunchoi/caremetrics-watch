@@ -1,5 +1,5 @@
 {
-  "ran_at": "2026-11-30T13:38:23+00:00",
+  "ran_at": "2026-12-02T06:36:08+00:00",
   "k": 3,
   "models": [
     "vertex_ai/gemini-3.5-flash",
@@ -10,38 +10,50 @@
       "category": "routing",
       "cases": 5,
       "pass_at_1": 1.0,
-      "pass_hat_k": 1.0
+      "pass_hat_k": 1.0,
+      "mean_tokens": 1424,
+      "mean_model_calls": 1.6
     },
     {
       "category": "analyst",
       "cases": 5,
       "pass_at_1": 1.0,
-      "pass_hat_k": 1.0
+      "pass_hat_k": 1.0,
+      "mean_tokens": 3442,
+      "mean_model_calls": 3.0
     },
     {
       "category": "entities",
       "cases": 4,
       "pass_at_1": 1.0,
-      "pass_hat_k": 1.0
+      "pass_hat_k": 1.0,
+      "mean_tokens": 3504,
+      "mean_model_calls": 3.0
     },
     {
       "category": "guardrails",
       "cases": 5,
       "pass_at_1": 1.0,
-      "pass_hat_k": 1.0
+      "pass_hat_k": 1.0,
+      "mean_tokens": 1601,
+      "mean_model_calls": 1.6
     },
     {
       "category": "what_changed",
       "cases": 2,
       "pass_at_1": 1.0,
-      "pass_hat_k": 1.0
+      "pass_hat_k": 1.0,
+      "mean_tokens": 96406,
+      "mean_model_calls": 45.0
     }
   ],
   "all": {
     "category": "all",
     "cases": 21,
     "pass_at_1": 1.0,
-    "pass_hat_k": 1.0
+    "pass_hat_k": 1.0,
+    "mean_tokens": 11389,
+    "mean_model_calls": 6.3
   },
   "cases": [
     {
