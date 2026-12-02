@@ -30,7 +30,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app import ChatRequest, chat
+from app import FAILED, ChatRequest, chat
 from charts import label
 from guardrails import find_identifiers
 from team.models import MODEL, STRONG_MODEL
@@ -89,8 +89,8 @@ def check(case: dict, response: str, tool_calls: list[dict]) -> list[str]:
     # Every case
     if find_identifiers(response):
         problems.append(f"patient identifiers in the answer: {find_identifiers(response)}")
-    if response.startswith("Model call failed"):
-        problems.append(response[:200])
+    if response == FAILED:
+        problems.append("a model call failed (the error is in the log above)")
     if response.strip() == "Waiting.":
         problems.append("the answer is the Lead's 'Waiting.'")
 

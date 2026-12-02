@@ -181,6 +181,10 @@
             .answer li { margin: 0.35rem 0; }
             .answer .chart { margin: 0.5rem 0 0.75rem; }
             .progress { font-size: 12px; color: var(--muted); margin-top: 0.6rem; }
+            /* A request that didn't finish: the message, and a Try again button */
+            .retry { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem 0.75rem; }
+            .retry p { margin: 0; }
+            .actions .retry, .answer-actions .retry { font-size: 13px; color: var(--muted); }
             .usage { font-size: 12px; color: var(--muted); margin-top: 0.6rem; } /* what an answer cost: runs, model calls, tokens */
             .bar { height: 4px; background: var(--teal-tint); border-radius: 999px; overflow: hidden; margin-top: 0.3rem; }
             .bar div { height: 100%; width: 0; background: var(--teal); transition: width 0.4s; }
@@ -506,10 +510,7 @@
                 const facts = el("div", "facts");
                 facts.append(change(c), badge(c), visitsLine(c));
                 if (c.linked.length) facts.append(linked(c));
-                // The analyst's finding takes ~15 s the first time: grey bars until it comes
-                const finding = el("div", "finding");
-                finding.append(el("div", "who", "Breakdown Analyst"), el("span", "skeleton"), el("span", "skeleton"));
-                finding.lastChild.style.width = "70%";
+                const finding = el("div", "finding"); // filled by loadFinding, below
                 const charts = el("div", "charts");
                 detail.replaceChildren(top, el("div", "headline", cause(c)), facts, finding, charts);
                 detail.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -525,15 +526,47 @@
                         return drawChart(chart, spec);
                     }));
                 });
-                const brief = await (await fetch("/brief?" + query)).json();
-                if (selected !== c) return;
-                const summary = brief.error || brief.finding.summary;
-                finding.replaceChildren(el("div", "who", "Breakdown Analyst"), el("p", "", summary));
-                if (brief.usage) finding.append(usageLine(brief.usage));
-                if (brief.trace) finding.after(traceDrawer(brief.trace));
-                exportButton.disabled = false;
-                exportButton.addEventListener("click", () =>
-                    exportBrief(exportButton, `caremetrics-brief-${slug(c.label)}-${slug(monthName)}`, drawn, (images) => cardMarkdown(c, summary, images)));
+
+                // The analyst's finding takes ~15 s the first time: grey bars until it comes. If it
+                // didn't finish, the message and Try again, which asks /brief again. The charts stay.
+                async function loadFinding() {
+                    finding.replaceChildren(el("div", "who", "Breakdown Analyst"), el("span", "skeleton"), el("span", "skeleton"));
+                    finding.lastChild.style.width = "70%";
+                    let brief;
+                    try {
+                        brief = await (await fetch("/brief?" + query)).json();
+                    } catch {
+                        brief = { error: FAILED, retry: true }; // the request itself failed: offline, or the server restarted
+                    }
+                    if (selected !== c) return; // another card was clicked meanwhile
+                    if (brief.retry) {
+                        finding.replaceChildren(el("div", "who", "Breakdown Analyst"), retryLine(brief.error, loadFinding));
+                        return;
+                    }
+                    const summary = brief.error || brief.finding.summary; // error: the identifier check stopped it
+                    finding.replaceChildren(el("div", "who", "Breakdown Analyst"), el("p", "", summary));
+                    if (brief.usage) finding.append(usageLine(brief.usage));
+                    if (brief.trace) finding.after(traceDrawer(brief.trace));
+                    exportButton.disabled = false;
+                    exportButton.addEventListener("click", () =>
+                        exportBrief(exportButton, `caremetrics-brief-${slug(c.label)}-${slug(monthName)}`, drawn, (images) => cardMarkdown(c, summary, images)));
+                }
+                loadFinding();
+            }
+
+            // --- A request that didn't finish ---
+
+            // app.FAILED: the server sends it when a model call fails. The page uses it too, when the
+            // request itself fails.
+            const FAILED = "The analysis didn't finish (the model service was busy or timed out). Try again.";
+
+            // The message, and a Try again button that calls retry
+            function retryLine(message, retry) {
+                const box = el("div", "retry");
+                const button = el("button", "ghost", "Try again");
+                button.addEventListener("click", retry);
+                box.append(el("p", "", message), button);
+                return box;
             }
 
             // --- Drawing a chart ---
@@ -576,6 +609,7 @@
             // "![title](charts/1-....png)" line per chart, in the same order, and returns brief.md.
             async function exportBrief(button, name, drawn, writeMarkdown) {
                 const label = button.textContent;
+                button.nextElementSibling?.classList.contains("retry") && button.nextElementSibling.remove(); // an earlier failure's message
                 button.disabled = true;
                 button.textContent = "Exporting…";
                 try {
@@ -594,7 +628,8 @@
                     link.click();
                     setTimeout(() => URL.revokeObjectURL(link.href), 10000);
                 } catch (error) {
-                    alert("The export failed: " + error.message);
+                    console.error(error); // the details, for whoever opens the console
+                    button.after(retryLine("The export didn't finish. Try again.", () => exportBrief(button, name, drawn, writeMarkdown)));
                 } finally {
                     button.disabled = false;
                     button.textContent = label;
@@ -800,11 +835,12 @@
                 return () => { clearInterval(timer); div.remove(); };
             }
 
-            async function send(message) {
+            // again: Try again after a failure, so the question is already in the chat
+            async function send(message, again = false) {
                 if (!messages.querySelector(".msg")) messages.replaceChildren(); // drop the examples
                 // Made here, not by the server, so /progress can be asked about this request while it runs
                 sessionId ??= crypto.randomUUID();
-                add("you", message);
+                if (!again) add("you", message);
                 sendButton.disabled = true;
                 const stopWaiting = addWaiting();
                 try {
@@ -815,15 +851,26 @@
                     });
                     const data = await res.json();
                     stopWaiting();
+                    if (data.failed) return addFailed(message);
                     const answer = addAnswer(data.response, message);
                     if (data.usage?.runs) answer.append(usageLine(data.usage));
                     if (data.trace.length) messages.append(traceDrawer(data.trace));
                 } catch (error) {
                     stopWaiting();
-                    add("answer", "The request failed: " + error.message);
+                    addFailed(message); // the request itself failed: offline, or the server restarted
                 } finally {
                     sendButton.disabled = false;
                 }
+            }
+
+            // The question didn't get an answer: the message, and Try again, which asks it again
+            function addFailed(message) {
+                const div = add("answer", "");
+                div.append(retryLine(FAILED, () => {
+                    if (sendButton.disabled) return; // another question is running
+                    div.remove();
+                    send(message, true);
+                }));
             }
 
             document.getElementById("form").addEventListener("submit", (e) => {

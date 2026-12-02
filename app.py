@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import time
 import uuid
 from pathlib import Path
@@ -114,9 +115,15 @@ def checked(month: str | None) -> str:
     return month
 
 
+# What the page shows when a model call fails. The details go to the server's log, not the page:
+# they can hold internal names, and mean nothing to the analyst.
+FAILED = "The analysis didn't finish (the model service was busy or timed out). Try again."
+
+
 class ChatResponse(BaseModel):
     response: str
     session_id: str
+    failed: bool = False  # the agents didn't finish: the page offers Try again
     tool_calls: list[dict]
     trace: list[dict] = []  # for "How this was found": RecordToolCalls.trace
     usage: dict | None = None  # the whole answer's model calls and tokens: usage.add_up
@@ -167,6 +174,7 @@ async def chat(request: ChatRequest):
     # The run's context: the month every agent works on, and the Lead starts Breakdown Analysts through it.
     background = BackgroundAgents(hooks, month)
     RUNNING[session_id] = background  # so /progress can say how many analysts are done
+    failed = False  # set when a model call fails
     try:
         # Every message starts at the Desk; the session gives it the conversation so far.
         first = await Runner.run(desk, expand(request.message), session=session, context=background,
@@ -189,13 +197,14 @@ async def chat(request: ChatRequest):
         # Auth, billing, a model that is not running: show it in the chat, not as a 500.
         if getattr(e, "run_data", None):  # an SDK error keeps the failed run's usage
             background.usages.append(e.run_data.context_wrapper.usage)
-        response, tool_calls = f"Model call failed: {type(e).__name__}: {str(e)[:300]}", hooks.tool_calls
+        logging.exception("Chat request failed")  # the full traceback, in the server log
+        response, tool_calls, failed = FAILED, hooks.tool_calls, True
     finally:
         background.cancel()  # stop any analyst still working after an error: they cost tokens
         RUNNING.pop(session_id, None)
 
     return ChatResponse(response=response, session_id=session_id, tool_calls=tool_calls, trace=hooks.trace,
-                        usage=add_up(background.usages))
+                        usage=add_up(background.usages), failed=failed)
 
 
 @app.get("/progress")
@@ -257,7 +266,8 @@ async def brief(dimension: str, group: str, month: str | None = None):
         finding, trace, usage = await BRIEFS[key]
     except Exception as e:
         BRIEFS.pop(key, None)  # don't keep a failure: the next click tries again
-        return {"error": f"The analysis failed: {type(e).__name__}: {str(e)[:300]}", "charts": charts}
+        logging.exception("Brief failed: %s / %s in %s", dimension, group, month)  # the full traceback, in the server log
+        return {"error": FAILED, "retry": True, "charts": charts}  # retry: the page offers Try again
     if find_identifiers(finding.summary):  # the same check as on every chat answer
         return {"error": "The analysis included patient-identifying details, so it isn't shown.", "charts": charts}
     return {"finding": finding.model_dump(), "charts": charts, "trace": trace, "usage": usage}
