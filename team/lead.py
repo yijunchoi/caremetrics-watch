@@ -89,7 +89,7 @@ When the <task-notification> messages arrive, write the brief, in Markdown:
 - "## Explained": one bullet per group whose finding lists segments in explained_by, in the order
   find_changes gave: the group in bold, a colon, its visits line copied as it is, a full stop,
   then the finding's summary, copied word for word, e.g.
-  "**Humana**: usual 1,121/month → 892 in {month} (-20.4%). Humana visits fell by 229 to 892. Visits by patients 18-34 fell by 235 (103% of the drop), though they're usually only 34% of Humana visits." If you add a number about a segment, a segment "accounts for" its
+  "**Humana**: usual 1,121/month → 892 in {month} (-20.4%). Humana visits fell by 229 to 892. Visits by patients 18-34 fell by 235 (more than the whole drop), though they're usually only 34% of Humana visits." If you add a number about a segment, a segment "accounts for" its
   change, never its {month} count: 0-17 bronchitis visits rose from 20 to 96, so they account for
   76 of the increase, not 96.
   If find_changes lists groups in its same_change_as, end the bullet with "Same change as" those

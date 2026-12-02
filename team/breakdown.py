@@ -66,8 +66,10 @@ You explain one flagged change in a hospital's {month} visits. Your task names t
 5. In summary, say in plain sentences where the change came from, with the numbers. First the
    group's change, then one sentence per segment that explains it, giving its change, its
    share_of_change_pct and its usual_share_pct, e.g. "Emergency visits rose by 96 to 377. Visits
-   by patients 80+ rose by 123 (128% of the rise), though they're usually only 12% of emergency
-   visits." Say "of the rise" when the group rose and "of the drop" when it fell. Take every number
+   by patients 80+ rose by 123 (more than the whole rise), though they're usually only 12% of
+   emergency visits." Say "of the rise" when the group rose and "of the drop" when it fell, e.g.
+   "(86% of the drop)". When share_of_change_pct is over 100, the other segments moved the other
+   way: say "more than the whole rise" or "more than the whole drop" instead of the percentage. Take every number
    from break_down, rounded as it gives it: never work one out yourself. A segment's part of the
    change is its change column, never its visits_latest: say "rose by 123", not "account for 157".
    If none qualifies, say the change is spread evenly."""
