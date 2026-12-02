@@ -501,11 +501,15 @@
                 const close = el("button", "close", "×");
                 close.title = "Close";
                 close.addEventListener("click", () => { detail.hidden = true; node.classList.remove("selected"); selected = null; });
+                // Ask about this: the chat question a reader would type about this card
+                const askButton = el("button", "ghost", "Ask about this");
+                askButton.title = "Ask the agents in the chat why this changed";
+                askButton.addEventListener("click", () => askAbout(c));
                 const exportButton = el("button", "ghost", "Export brief");
                 exportButton.disabled = true; // until the finding and the charts are in
                 exportButton.title = "Markdown with the charts as PNGs, in a .zip";
                 const actions = el("div", "actions");
-                actions.append(exportButton, close);
+                actions.append(askButton, exportButton, close);
                 top.append(title, actions);
                 const facts = el("div", "facts");
                 facts.append(change(c), badge(c), visitsLine(c));
@@ -552,6 +556,20 @@
                         exportBrief(exportButton, `caremetrics-brief-${slug(c.label)}-${slug(monthName)}`, drawn, (images) => cardMarkdown(c, summary, images)));
                 }
                 loadFinding();
+            }
+
+            // --- Ask about this: a card's question, sent in the chat as if typed ---
+
+            const phoneWidth = window.matchMedia("(max-width: 900px)"); // one column: the chat is under the cards
+
+            async function askAbout(c) {
+                if (sendButton.disabled) return; // another question is running, as with the Send button
+                const question = `Why did ${c.label} visits ${c.z > 0 ? "rise" : "fall"} in ${monthName}?`;
+                const asked = send(question);
+                // On a phone the chat is below the dashboard: take the reader there
+                if (phoneWidth.matches) document.querySelector("aside").scrollIntoView({ behavior: "smooth", block: "start" });
+                const answer = await asked;
+                answer?.scrollIntoView({ behavior: "smooth", block: "start" }); // the answer's start, not its end
             }
 
             // --- A request that didn't finish ---
@@ -835,7 +853,8 @@
                 return () => { clearInterval(timer); div.remove(); };
             }
 
-            // again: Try again after a failure, so the question is already in the chat
+            // again: Try again after a failure, so the question is already in the chat.
+            // Returns the answer's box (or the failure's).
             async function send(message, again = false) {
                 if (!messages.querySelector(".msg")) messages.replaceChildren(); // drop the examples
                 // Made here, not by the server, so /progress can be asked about this request while it runs
@@ -855,9 +874,10 @@
                     const answer = addAnswer(data.response, message);
                     if (data.usage?.runs) answer.append(usageLine(data.usage));
                     if (data.trace.length) messages.append(traceDrawer(data.trace));
+                    return answer; // for Ask about this, which scrolls to it
                 } catch (error) {
                     stopWaiting();
-                    addFailed(message); // the request itself failed: offline, or the server restarted
+                    return addFailed(message); // the request itself failed: offline, or the server restarted
                 } finally {
                     sendButton.disabled = false;
                 }
@@ -871,6 +891,7 @@
                     div.remove();
                     send(message, true);
                 }));
+                return div;
             }
 
             document.getElementById("form").addEventListener("submit", (e) => {
