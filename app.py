@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from background import BackgroundAgents
 from charts import add_charts, group_charts
-from detect import THRESHOLD, detect, month_name, review_months
+from detect import month_name, review_months
 from drawer import rows_table
 from guardrails import find_identifiers
 from team import breakdown
@@ -95,13 +95,23 @@ with db.cursor() as cursor:
     MONTHS = review_months(cursor)
 LATEST = MONTHS[-1]
 
-# How many flags a month appear by chance, for the line under the headline: the mean over the months
-# with nothing planted (every reviewable month but evals/planted.json's). Worked out once, at startup.
-PLANTED_MONTH = json.loads((Path(__file__).parent / "evals" / "planted.json").read_text())["month"]
-with db.cursor() as cursor:
-    flags = [sum(row["flagged"] for row in detect(cursor, m)) for m in MONTHS if m != PLANTED_MONTH]
-    CHANCE = {"groups": len(detect(cursor, LATEST)), "threshold": THRESHOLD,
-              "months": len(flags), "mean_flags": round(sum(flags) / len(flags), 1)}
+
+
+def chance_flags() -> dict | None:
+    """How many flags a month appear by chance, for the line under the headline: the mean over the
+    months with nothing planted, from evals/results/detector.json (evals/check_detector.py writes it).
+    Read from the file, not worked out here: running detect() on 11 months adds ~5 s to every cold
+    start. None if the file isn't there: the page then leaves the line out."""
+    path = Path(__file__).parent / "evals" / "results" / "detector.json"
+    if not path.exists():
+        return None
+    report = json.loads(path.read_text(encoding="utf-8"))
+    flags = [m["flags"] for m in report["other_months"]]
+    return {"groups": report["groups"], "threshold": report["threshold"],
+            "months": len(flags), "mean_flags": round(sum(flags) / len(flags), 1)}
+
+
+CHANCE = chance_flags()  # read once, at startup
 # The background agents of each chat request still running, by session id, for /progress
 RUNNING: dict[str, BackgroundAgents] = {}
 

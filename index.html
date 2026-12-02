@@ -926,11 +926,14 @@
 
             async function loadMonths() {
                 const { months, latest, chance } = await (await fetch("/months")).json();
-                // The false alarms to expect in any month (app.CHANCE): the same line for every month
+                // The false alarms to expect in any month (app.CHANCE): the same line for every month.
+                // null when evals/results/detector.json is missing: no line.
                 const line = document.getElementById("chance");
-                line.textContent = `With ${chance.groups} groups and a ${chance.threshold} SD rule, about ${Math.round(chance.mean_flags)} ` +
-                                   `flags a month appear by chance (months with no planted change averaged ${chance.mean_flags}).`;
-                line.hidden = false;
+                if (chance) {
+                    line.textContent = `With ${chance.groups} groups and a ${chance.threshold} SD rule, about ${Math.round(chance.mean_flags)} ` +
+                                       `flags a month appear by chance (months with no planted change averaged ${chance.mean_flags}).`;
+                    line.hidden = false;
+                }
                 const picker = document.getElementById("month");
                 months.forEach((m) => picker.append(new Option(m.name, m.month)));
                 // A note at the bottom of the list, under the earliest month. Disabled: it can't be picked.
