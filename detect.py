@@ -194,7 +194,7 @@ def break_down(db, dimension: str, group: str, month: str | None = None, top: in
                 "segment": segment,
                 "usual_visits": round(seg_usual, 1),
                 "visits_latest": seg_latest,
-                "change": round(seg_latest - seg_usual, 1),
+                "change": round(seg_latest - seg_usual),  # whole visits, as the summaries give them
                 "share_of_change_pct": round(share_of_change),
                 "usual_share_pct": round(usual_share),
                 # If the change were spread evenly, share_of_change would equal usual_share.
@@ -206,7 +206,7 @@ def break_down(db, dimension: str, group: str, month: str | None = None, top: in
         breakdowns[other] = sorted(segments, key=lambda s: -abs(s["change"]))[:top]
 
     return {"dimension": dimension, "group": group, "latest": latest, "usual": round(usual, 1),
-            "change": round(change, 1), "breakdowns": breakdowns}
+            "change": round(change), "breakdowns": breakdowns}  # whole visits; the shares above use the exact change
 
 
 # A segment explains a change when it holds at least half of the change, and that is well
