@@ -754,10 +754,12 @@
 
             function traceDrawer(trace) {
                 const drawer = el("details", "trace"); // collapsed until clicked
-                const runs = trace.filter((step) => step.agent !== "Entity matching").length;
+                // Steps, not agent runs: the Desk and the Lead's first turn are one run but two steps,
+                // so the cost line under the answer (usageLine) counts one fewer run
+                const steps = trace.length;
                 const calls = trace.reduce((n, step) => n + step.tool_calls.filter((c) => c.name !== "handoff").length, 0);
                 const summary = el("summary");
-                summary.append(el("strong", "", "How this was found"), el("span", "", ` · ${runs} agent run${runs === 1 ? "" : "s"}, ${calls} tool call${calls === 1 ? "" : "s"}`));
+                summary.append(el("strong", "", "How this was found"), el("span", "", ` · ${count(steps, "step")}, ${count(calls, "tool call")}`));
                 drawer.append(summary);
                 trace.forEach((step, i) => {
                     const box = el("details", "step");
