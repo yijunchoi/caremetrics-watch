@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from background import BackgroundAgents
 from charts import add_charts, group_charts
-from detect import month_name, review_months
+from detect import THRESHOLD, detect, month_name, review_months
 from drawer import rows_table
 from guardrails import find_identifiers
 from team import breakdown
@@ -94,6 +94,14 @@ SESSIONS_DB = "conversations.db"
 with db.cursor() as cursor:
     MONTHS = review_months(cursor)
 LATEST = MONTHS[-1]
+
+# How many flags a month appear by chance, for the line under the headline: the mean over the months
+# with nothing planted (every reviewable month but evals/planted.json's). Worked out once, at startup.
+PLANTED_MONTH = json.loads((Path(__file__).parent / "evals" / "planted.json").read_text())["month"]
+with db.cursor() as cursor:
+    flags = [sum(row["flagged"] for row in detect(cursor, m)) for m in MONTHS if m != PLANTED_MONTH]
+    CHANCE = {"groups": len(detect(cursor, LATEST)), "threshold": THRESHOLD,
+              "months": len(flags), "mean_flags": round(sum(flags) / len(flags), 1)}
 # The background agents of each chat request still running, by session id, for /progress
 RUNNING: dict[str, BackgroundAgents] = {}
 
@@ -216,8 +224,9 @@ def progress(session_id: str):
 
 @app.get("/months")
 def months():
-    """The months the header's dropdown offers, newest first, and the one it starts on."""
-    return {"months": [{"month": m, "name": month_name(m)} for m in reversed(MONTHS)], "latest": LATEST}
+    """The months the header's dropdown offers, newest first, the one it starts on, and how many
+    flags a month appear by chance (CHANCE), for the line under the headline."""
+    return {"months": [{"month": m, "name": month_name(m)} for m in reversed(MONTHS)], "latest": LATEST, "chance": CHANCE}
 
 
 @app.get("/changes")

@@ -84,6 +84,7 @@
             /* The hero: one sentence and four tiles */
             .hero h2 { margin: 0.35rem 0 0.4rem; font-size: 28px; line-height: 1.25; font-weight: 600; letter-spacing: -0.02em; }
             .hero p { margin: 0 0 1.5rem; color: var(--muted); max-width: 46rem; }
+            .hero p.chance { margin-bottom: 0.6rem; font-size: 13px; } /* the false alarms to expect, under the headline */
             .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
             .tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 1rem 1.15rem; }
             .tile .label { font-size: 12px; font-weight: 500; color: var(--muted); }
@@ -275,6 +276,7 @@
                 <section class="hero">
                     <div class="eyebrow" id="eyebrow">Monthly review</div>
                     <h2 id="headline"><span class="skeleton" style="width: 60%; height: 1.6rem"></span></h2>
+                    <p id="chance" class="chance" hidden></p>
                     <p>Each metric is a visit type, insurer, diagnosis or age band whose visits this month are more than
                        2 SD from its usual month (the 12 months before). Select one to see where the change came from.</p>
                     <div id="tiles" class="tiles"></div>
@@ -923,7 +925,12 @@
             // --- The review month: the header's dropdown, from /months. The URL keeps it (?month=2019-12). ---
 
             async function loadMonths() {
-                const { months, latest } = await (await fetch("/months")).json();
+                const { months, latest, chance } = await (await fetch("/months")).json();
+                // The false alarms to expect in any month (app.CHANCE): the same line for every month
+                const line = document.getElementById("chance");
+                line.textContent = `With ${chance.groups} groups and a ${chance.threshold} SD rule, about ${Math.round(chance.mean_flags)} ` +
+                                   `flags a month appear by chance (months with no planted change averaged ${chance.mean_flags}).`;
+                line.hidden = false;
                 const picker = document.getElementById("month");
                 months.forEach((m) => picker.append(new Option(m.name, m.month)));
                 // A note at the bottom of the list, under the earliest month. Disabled: it can't be picked.
