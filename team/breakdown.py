@@ -7,6 +7,7 @@ from agents.tool_context import ToolContext
 from pydantic import BaseModel
 
 from background import BackgroundAgents
+from charts import label
 from detect import break_down, month_name, month_words
 from guardrails import no_small_groups
 from team.models import SETTINGS, STRONG_MODEL
@@ -33,7 +34,12 @@ def break_down_tool(ctx: ToolContext[BackgroundAgents], dimension: str, group: s
     # One table, in the columns-and-rows shape run_sql returns, so no_small_groups can check it.
     segments = [{"dimension": other, **s} for other, ss in result.pop("breakdowns").items() for s in ss]
     columns = list(segments[0]) if segments else []
-    return json.dumps({"group": result, "columns": columns, "rows": [list(s.values()) for s in segments]})
+    # Each name in plain words, for the summary: 'NO_INSURANCE' -> 'No insurance' (charts.label).
+    # Beside the table, not in it: the page's table shows plain names already.
+    plain_names = {result["group"]: label(dimension, result["group"])}
+    plain_names |= {s["segment"]: label(s["dimension"], s["segment"]) for s in segments}
+    return json.dumps({"group": result, "columns": columns, "rows": [list(s.values()) for s in segments],
+                       "plain_names": plain_names})
 
 
 class Segment(BaseModel):
@@ -72,7 +78,11 @@ You explain one flagged change in a hospital's {month} visits. Your task names t
    way: say "more than the whole rise" or "more than the whole drop" instead of the percentage. Take every number
    from break_down, rounded as it gives it: never work one out yourself. A segment's part of the
    change is its change column, never its visits_latest: say "rose by 123", not "account for 157".
-   If none qualifies, say the change is spread evenly."""
+   If none qualifies, say the change is spread evenly.
+6. In summary, call the group and each segment by its plain name from plain_names, never its raw
+   name: "patients with no insurance", not "NO_INSURANCE"; "acute bronchitis", not "Acute
+   bronchitis (disorder)". Write it in lower case mid-sentence, except an insurer's name
+   (Medicare, Humana). In explained_by, give each segment exactly as break_down names it."""
 
 
 def instructions(ctx: RunContextWrapper[BackgroundAgents], agent: Agent) -> str:

@@ -71,8 +71,9 @@ def check_planted(response: str) -> list[str]:
             continue
         # The group's own bullet: the line that starts with its bold name
         bullet = next((line for line in lines if re.match(rf"\s*[-*] \*\*{re.escape(group)}\*\*", line)), "")
-        for cause in change["cause"].values():
-            names = [cause] + ALIASES.get(cause, [])
+        for dimension, cause in change["cause"].items():
+            # Its raw name, its plain name as the summaries give it (charts.label), or an alias
+            names = [cause, label(dimension, cause)] + ALIASES.get(cause, [])
             if not any(name.lower() in bullet.lower() for name in names):
                 problems.append(f"{group}'s bullet doesn't name its cause {cause}")
         # The trend chart's title, with the group's display name, as charts.trend_chart writes it
