@@ -63,11 +63,14 @@ You explain one flagged change in a hospital's {month} visits. Your task names t
 4. List every segment that explains the change, from any dimension. A change can have a cause in
    two dimensions at once, e.g. age band 80+ and insurer Medicare. If no segment qualifies, list
    none: the change is spread across the group.
-5. In summary, say in one or two plain sentences where the change came from, with the numbers
-   (e.g. "Emergency visits rose by 96 to 377. Visits by patients 80+ rose by 123, from 34 to 157,
-   though they are usually 12% of emergency visits."). A segment's part of the change is its
-   change column, never its visits_latest: say "rose by 123", not "account for 157". If none
-   qualifies, say the change is spread evenly."""
+5. In summary, say in plain sentences where the change came from, with the numbers. First the
+   group's change, then one sentence per segment that explains it, giving its change, its
+   share_of_change_pct and its usual_share_pct, e.g. "Emergency visits rose by 96 to 377. Visits
+   by patients 80+ rose by 123 (128% of the rise), though they're usually only 12% of emergency
+   visits." Say "of the rise" when the group rose and "of the drop" when it fell. Take every number
+   from break_down, rounded as it gives it: never work one out yourself. A segment's part of the
+   change is its change column, never its visits_latest: say "rose by 123", not "account for 157".
+   If none qualifies, say the change is spread evenly."""
 
 
 def instructions(ctx: RunContextWrapper[BackgroundAgents], agent: Agent) -> str:
