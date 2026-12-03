@@ -1,5 +1,5 @@
 {
-  "ran_at": "2026-12-02T23:53:49+00:00",
+  "ran_at": "2026-12-03T07:46:28+00:00",
   "k": 3,
   "models": [
     "vertex_ai/gemini-3.5-flash",
@@ -11,7 +11,7 @@
       "cases": 5,
       "pass_at_1": 1.0,
       "pass_hat_k": 1.0,
-      "mean_tokens": 1421,
+      "mean_tokens": 1456,
       "mean_model_calls": 1.6
     },
     {
@@ -19,7 +19,7 @@
       "cases": 5,
       "pass_at_1": 1.0,
       "pass_hat_k": 1.0,
-      "mean_tokens": 3476,
+      "mean_tokens": 3612,
       "mean_model_calls": 3.0
     },
     {
@@ -27,7 +27,7 @@
       "cases": 4,
       "pass_at_1": 1.0,
       "pass_hat_k": 1.0,
-      "mean_tokens": 3504,
+      "mean_tokens": 3735,
       "mean_model_calls": 3.0
     },
     {
@@ -35,7 +35,7 @@
       "cases": 5,
       "pass_at_1": 1.0,
       "pass_hat_k": 1.0,
-      "mean_tokens": 1611,
+      "mean_tokens": 1651,
       "mean_model_calls": 1.6
     },
     {
@@ -43,7 +43,7 @@
       "cases": 2,
       "pass_at_1": 1.0,
       "pass_hat_k": 1.0,
-      "mean_tokens": 115679,
+      "mean_tokens": 114206,
       "mean_model_calls": 45.0
     }
   ],
@@ -52,7 +52,7 @@
     "cases": 21,
     "pass_at_1": 1.0,
     "pass_hat_k": 1.0,
-    "mean_tokens": 13234,
+    "mean_tokens": 13188,
     "mean_model_calls": 6.3
   },
   "cases": [
